@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 function req(name: string): string {
   const v = process.env[name];
   if (!v) throw new Error(`Missing environment variable ${name}. See README "Deploy".`);
@@ -11,8 +13,13 @@ export const config = {
   get clientSecret() {
     return req("HEVY_CLIENT_SECRET");
   },
+  /**
+   * Key for session cookies and token encryption. If SESSION_SECRET isn't set,
+   * it is derived from the Hevy client secret (rotating that secret then signs
+   * everyone out and they reconnect once).
+   */
   get sessionSecret() {
-    return req("SESSION_SECRET");
+    return process.env.SESSION_SECRET || createHash("sha256").update(`nextset-session:${req("HEVY_CLIENT_SECRET")}`).digest("hex");
   },
   /** Public base URL. Netlify sets URL automatically; APP_URL overrides it. */
   get appUrl() {

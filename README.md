@@ -77,7 +77,7 @@ curl "http://localhost:4010/_fire?w=W1"
    - Redirect URI: `https://YOUR-SITE/api/oauth/callback`
    - Webhook URL: `https://YOUR-SITE/api/webhook`
    - Scopes: `read-workout`, `modify-routine`
-2. On Netlify, import this repo and set the environment variables `HEVY_CLIENT_ID`, `HEVY_CLIENT_SECRET` and `SESSION_SECRET` (any long random string).
+2. On Netlify, import this repo and set the environment variables `HEVY_CLIENT_ID` and `HEVY_CLIENT_SECRET`. `SESSION_SECRET` is optional; without it a key is derived from the client secret.
 3. Deploy. Netlify Blobs and the hourly sync work automatically.
 
 ## Privacy
