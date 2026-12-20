@@ -1,0 +1,89 @@
+# NextSet
+
+**Automatic progressive overload for the Hevy routines you already run.**
+
+Save a workout in Hevy. Within seconds NextSet writes your next session's weights and reps into that routine, using the progression rule you chose for each exercise. Every change comes with a one-line reason in the exercise note, and you can undo it in one tap.
+
+Built for [Hevy Labs 2026](https://www.hevyapp.com/labs/), entered in the **Utility** category.
+
+![Landing page](docs/screenshots/1-landing.png)
+
+## Why
+
+Long-time Hevy users keep asking for the same thing: progression on *their own* program. Hevy Trainer progresses plans it generates, but if you run PPL, GZCLP, 5/3/1 or a coach's plan, you still edit every weight by hand after each session. NextSet does that editing for you, inside Hevy, with no new logging app.
+
+## What it does
+
+- **Hands-off:** runs on Hevy's workout webhook, so you never need to open NextSet after setup.
+- **Six rules:** double progression, linear, RPE target, top set + back-offs, GZCLP (T1/T2), and hold.
+- **Real plates:** rounds to 2.5 kg or 5 lb on barbells, 2 kg dumbbells, and 5 kg jumps for lower-body barbell lifts. Everything is adjustable, in kg or lb.
+- **Explains itself:** each change adds a `NextSet:` line to the exercise note, such as *"Did 12, 12, 12 at 60 kg (range 8-12). Next: 62.5 kg."* Your own notes stay as they are.
+- **You're in control:** a feed shows before and after for every change. Undo puts back exactly what NextSet changed and keeps edits you made in Hevy since. With "ask me first", every change waits for your approval.
+- **Stall flags:** if an exercise's estimated 1RM hasn't improved in 3 sessions, NextSet suggests a deload. It never acts on a stall by itself.
+- **Safe edits:** only working-set weights and reps change. Warm-ups, drop sets, supersets, rest times and notes are preserved.
+- **Reliable:** webhook signatures are verified, duplicate deliveries are ignored, refresh tokens are rotated without races, and an hourly sync catches any missed webhook.
+- **No Hevy Pro needed.**
+
+| Rule | Adds weight when | Backs off when |
+| --- | --- | --- |
+| Double progression | every set hits the top of the rep range | 2 sessions below the range: −10% |
+| Linear | every set hits target reps | 3 misses in a row: −10% |
+| RPE target | top RPE ≥ 1 under target | top RPE ≥ 1 over target |
+| Top set + back-offs | top set hits target reps | back-offs follow at a set % |
+| GZCLP | the stage passes | the stage fails: next stage; after the last stage, reset at 85% |
+| Hold | never | never |
+
+![Changes feed](docs/screenshots/2-changes-feed.png)
+
+## How it works
+
+1. **Connect** with Hevy OAuth. Scopes: `read-workout`, `modify-routine`.
+2. **Pick routines.** Rules are guessed per exercise: a rep range becomes double progression, fixed reps become linear, timed or bodyweight exercises are held.
+3. **Hevy POSTs `workout.created`** to `/api/webhook`. The signature is checked, and NextSet answers 200 and processes in the background.
+4. The job fetches the workout and its routine, runs the rules engine (`lib/rules/engine.ts`, pure functions), saves a snapshot, and `PUT`s the updated routine.
+
+![Rule editor](docs/screenshots/3-rules.png)
+
+## Tech
+
+- Next.js 15 (App Router, server actions) on Netlify
+- Netlify Blobs for storage (no database to set up). Tokens are encrypted with AES-256-GCM.
+- A scheduled Netlify Function (`netlify/functions/sync.mts`) runs hourly as a catch-up
+- 47 tests with Vitest: every rule in kg and lb, routine field preservation, duplicate webhooks, ask-first, undo and sync
+
+```bash
+npm install
+npm test          # 47 tests
+npm run build
+```
+
+### Run the whole flow locally (no Hevy account needed)
+
+`scripts/mock-hevy.mjs` stands in for Hevy's OAuth and API:
+
+```bash
+export HEVY_CLIENT_ID=test HEVY_CLIENT_SECRET=test-secret SESSION_SECRET=$(openssl rand -hex 32) \
+  APP_URL=http://localhost:3000 HEVY_API_URL=http://localhost:4010 \
+  HEVY_TOKEN_URL=http://localhost:4010/api/token HEVY_AUTHORIZE_URL=http://localhost:4010/oauth/authorize
+node scripts/mock-hevy.mjs &
+npm run build && npm start
+# open http://localhost:3000, connect, pick "Push A", then fire a workout:
+curl "http://localhost:4010/_fire?w=W1"
+```
+
+## Deploy your own
+
+1. Create an OAuth app at [developers.hevy.com/apps](https://developers.hevy.com/apps):
+   - Redirect URI: `https://YOUR-SITE/api/oauth/callback`
+   - Webhook URL: `https://YOUR-SITE/api/webhook`
+   - Scopes: `read-workout`, `modify-routine`
+2. On Netlify, import this repo and set the environment variables `HEVY_CLIENT_ID`, `HEVY_CLIENT_SECRET` and `SESSION_SECRET` (any long random string).
+3. Deploy. Netlify Blobs and the hourly sync work automatically.
+
+## Privacy
+
+NextSet stores your Hevy user ID and username, encrypted tokens, your rule settings, and a history of its own changes with routine snapshots for undo. It doesn't keep workouts, never sells or shares data, and never uses it to train AI. "Delete all my data" removes everything immediately. See [/privacy](app/privacy/page.tsx).
+
+## Licence
+
+MIT. NextSet is an independent project built on the Hevy API and is not made or endorsed by Hevy.

@@ -1,0 +1,71 @@
+// A stand-in for Hevy's OAuth and API, for local end-to-end testing only.
+import http from "node:http";
+import { createHmac } from "node:crypto";
+
+const PORT = Number(process.env.MOCK_PORT || 4010);
+const APP = process.env.APP_URL || "http://localhost:3000";
+const SECRET = process.env.HEVY_CLIENT_SECRET || "test-secret";
+const state = {
+  puts: [],
+  routine: {
+    id: "R1", title: "Push A", folder_id: null,
+    exercises: [
+      { index: 0, title: "Bench Press (Barbell)", exercise_template_id: "BENCH", superset_id: null, rest_seconds: 180, notes: "Elbows tucked",
+        sets: [{ index: 0, type: "warmup", weight_kg: 40, reps: 8 }, ...[1, 2, 3].map((i) => ({ index: i, type: "normal", weight_kg: 60, reps: null, rep_range: { start: 8, end: 12 } }))] },
+      { index: 1, title: "Overhead Press (Barbell)", exercise_template_id: "OHP", superset_id: null, rest_seconds: 120, notes: null,
+        sets: [1, 2, 3].map((i) => ({ index: i, type: "normal", weight_kg: 40, reps: 5 })) },
+    ],
+  },
+  workouts: {
+    W1: { id: "W1", title: "Push A", routine_id: "R1", created_at: new Date().toISOString(),
+      exercises: [
+        { exercise_template_id: "BENCH", sets: [{ type: "warmup", weight_kg: 40, reps: 8 }, ...[12, 12, 12].map((r) => ({ type: "normal", weight_kg: 60, reps: r }))] },
+        { exercise_template_id: "OHP", sets: [5, 5, 4].map((r) => ({ type: "normal", weight_kg: 40, reps: r })) },
+      ] },
+  },
+};
+const templates = {
+  BENCH: { id: "BENCH", title: "Bench Press (Barbell)", type: "weight_reps", equipment: "barbell", primary_muscle_group: "chest" },
+  OHP: { id: "OHP", title: "Overhead Press (Barbell)", type: "weight_reps", equipment: "barbell", primary_muscle_group: "shoulders" },
+};
+let tokenN = 0;
+const json = (res, code, body) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
+const auth = (req) => (req.headers.authorization || "").startsWith("Bearer tok");
+
+http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://localhost:${PORT}`);
+  let body = "";
+  for await (const c of req) body += c;
+  if (url.pathname === "/oauth/authorize") {
+    const back = new URL(url.searchParams.get("redirect_uri"));
+    back.searchParams.set("code", "CODE123");
+    back.searchParams.set("state", url.searchParams.get("state"));
+    res.writeHead(302, { location: back.toString() }); return res.end();
+  }
+  if (url.pathname === "/api/token") {
+    tokenN++;
+    return json(res, 200, { access_token: `tok${tokenN}`, refresh_token: `ref${tokenN}`, expires_in: 3600, token_type: "Bearer", user_id: "U-TEST", username: "test_lifter", profile_pic: null });
+  }
+  if (url.pathname === "/_state") return json(res, 200, state);
+  if (url.pathname === "/_fire") {
+    const payload = JSON.stringify({ type: "workout.created", workoutId: url.searchParams.get("w") || "W1", userId: "U-TEST" });
+    const sig = "sha256=" + createHmac("sha256", SECRET).update(payload).digest("hex");
+    const r = await fetch(`${APP}/api/webhook`, { method: "POST", headers: { "content-type": "application/json", "hevy-signature": sig }, body: payload });
+    return json(res, 200, { status: r.status, body: await r.text() });
+  }
+  if (!auth(req)) return json(res, 401, { error: "unauthorized" });
+  if (url.pathname === "/v1/routines" && req.method === "GET") return json(res, 200, { page: 1, page_count: 1, routines: [state.routine] });
+  if (url.pathname === "/v1/routines/R1" && req.method === "GET") return json(res, 200, { routine: state.routine });
+  if (url.pathname === "/v1/routines/R1" && req.method === "PUT") {
+    const b = JSON.parse(body); state.puts.push(b);
+    state.routine = { ...state.routine, title: b.routine.title, exercises: b.routine.exercises.map((e, i) => ({ ...e, index: i, title: state.routine.exercises[i]?.title })) };
+    return json(res, 200, { routine: [state.routine] });
+  }
+  const w = url.pathname.match(/^\/v1\/workouts\/(\w+)$/);
+  if (w) return state.workouts[w[1]] ? json(res, 200, state.workouts[w[1]]) : json(res, 404, { error: "nf" });
+  if (url.pathname === "/v1/workouts/events") return json(res, 200, { page: 1, page_count: 1, events: [] });
+  const t = url.pathname.match(/^\/v1\/exercise_templates\/(\w+)$/);
+  if (t) return json(res, 200, templates[t[1]]);
+  if (url.pathname.startsWith("/v1/exercise_history/")) return json(res, 200, { exercise_history: [] });
+  json(res, 404, { error: "no route " + url.pathname });
+}).listen(PORT, () => console.log("mock hevy on", PORT));

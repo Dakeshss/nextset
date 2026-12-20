@@ -1,0 +1,201 @@
+import Link from "next/link";
+import { approve, deleteEverything, reject, saveSettings, signOut, syncNow, toggleRoutine, undo } from "@/app/actions";
+import { summarizeSets, when } from "@/lib/format";
+import { canUndo } from "@/lib/process";
+import { RULE_LABELS } from "@/lib/rules/guess";
+import { requireUser } from "@/lib/session";
+import { getRules, listChanges, type ChangeRecord } from "@/lib/store";
+import type { Units } from "@/lib/types";
+
+export const dynamic = "force-dynamic";
+
+const STATUS: Record<ChangeRecord["status"], string> = {
+  applied: "Updated in Hevy",
+  pending: "Waiting for you",
+  undone: "Undone",
+  rejected: "Skipped",
+  nochange: "No change",
+  error: "Error",
+};
+
+function ChangeCard({ c, units, undoable }: { c: ChangeRecord; units: Units; undoable: boolean }) {
+  const shown = [...c.items].sort((a, b) => Number(b.changed) - Number(a.changed));
+  return (
+    <div className="card">
+      <div className="change-head">
+        <div>
+          <h3 style={{ margin: 0 }}>{c.workoutTitle}</h3>
+          <div className="muted small">
+            {when(c.createdAt)} · {c.routineTitle}
+          </div>
+        </div>
+        <span className={`pill ${c.status}`}>{STATUS[c.status]}</span>
+      </div>
+      {shown.map((i) => (
+        <div className="item" key={`${i.index}:${i.templateId}`}>
+          <div className="t">
+            {i.title} <span className="muted small">· {RULE_LABELS[i.ruleKind]}</span>
+          </div>
+          {i.changed && (
+            <div className="diff">
+              <span className="from">{summarizeSets(i.before, units)}</span>
+              <br />
+              <span className="to">→ {summarizeSets(i.after, units)}</span>
+            </div>
+          )}
+          <div className="muted small">{i.reason}</div>
+          {i.stall && <div className="stall">⚠ {i.stall}</div>}
+        </div>
+      ))}
+      {c.status === "pending" && (
+        <div className="actions">
+          <form action={approve}>
+            <input type="hidden" name="changeId" value={c.id} />
+            <button className="btn primary small">Approve and update Hevy</button>
+          </form>
+          <form action={reject}>
+            <input type="hidden" name="changeId" value={c.id} />
+            <button className="btn small ghost">Skip</button>
+          </form>
+        </div>
+      )}
+      {undoable && (
+        <div className="actions">
+          <form action={undo}>
+            <input type="hidden" name="changeId" value={c.id} />
+            <button className="btn small">Undo</button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default async function Dashboard({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const sp = await searchParams;
+  const user = await requireUser();
+  const [rules, changes] = await Promise.all([getRules(user.userId), listChanges(user.userId, 40)]);
+  const routines = Object.values(rules.routines).sort((a, b) => a.title.localeCompare(b.title));
+  const applied = changes.filter((c) => c.status === "applied").reduce((n, c) => n + c.items.filter((i) => i.changed).length, 0);
+  const pending = changes.filter((c) => c.status === "pending");
+  const rest = changes.filter((c) => c.status !== "pending");
+  const undoable = new Set<string>();
+  for (const c of changes) if (await canUndo(user.userId, c, changes)) undoable.add(c.id);
+
+  return (
+    <div className="stack">
+      {sp.welcome && (
+        <div className="notice ok">
+          You&apos;re set. Next time you save a workout from one of your routines in Hevy, the next session will appear here and in the routine itself.
+        </div>
+      )}
+      {sp.error && <div className="notice err">{sp.error}</div>}
+      {sp.synced != null && <div className="notice">Sync finished: {sp.synced === "0" ? "nothing new" : `${sp.synced} workout(s) processed`}.</div>}
+      {user.disconnected && (
+        <div className="notice err">
+          NextSet lost access to your Hevy account. <a href="/api/oauth/start">Reconnect</a>
+        </div>
+      )}
+
+      <div className="row">
+        <div>
+          <h1 style={{ fontSize: "2rem", marginBottom: 4 }}>Your progress</h1>
+          <div className="muted">Signed in as {user.username}</div>
+        </div>
+        <form action={syncNow}>
+          <button className="btn small">Sync now</button>
+        </form>
+      </div>
+
+      <div className="grid3">
+        <div className="card">
+          <div className="stat">{applied}</div>
+          <div className="muted small">progressions written to Hevy</div>
+        </div>
+        <div className="card">
+          <div className="stat">{routines.filter((r) => r.enabled).length}</div>
+          <div className="muted small">routines managed</div>
+        </div>
+        <div className="card">
+          <div className="stat">{pending.length}</div>
+          <div className="muted small">waiting for approval</div>
+        </div>
+      </div>
+
+      {pending.length > 0 && (
+        <section className="stack" style={{ marginTop: 28 }}>
+          <h2>Waiting for you</h2>
+          {pending.map((c) => (
+            <ChangeCard key={c.id} c={c} units={user.units} undoable={false} />
+          ))}
+        </section>
+      )}
+
+      <section className="stack" style={{ marginTop: 28 }}>
+        <h2>Changes</h2>
+        {rest.length === 0 && (
+          <div className="card muted">
+            Nothing yet. Start a workout from a managed routine in Hevy and save it. Changes show up here within seconds.
+          </div>
+        )}
+        {rest.map((c) => (
+          <ChangeCard key={c.id} c={c} units={user.units} undoable={undoable.has(c.id)} />
+        ))}
+      </section>
+
+      <section className="stack" style={{ marginTop: 28 }}>
+        <div className="row">
+          <h2 style={{ margin: 0 }}>Routines</h2>
+          <Link className="btn small" href="/setup">
+            Add routines
+          </Link>
+        </div>
+        {routines.length === 0 && <div className="card muted">No routines yet. <Link href="/setup">Pick some</Link>.</div>}
+        {routines.map((r) => (
+          <div className="card row" key={r.routineId}>
+            <div>
+              <b>{r.title}</b>
+              <div className="muted small">
+                {Object.keys(r.exercises).length} exercises · {r.enabled ? "On" : "Off"}
+              </div>
+            </div>
+            <div className="actions" style={{ marginTop: 0 }}>
+              <Link className="btn small" href={`/routines/${r.routineId}`}>
+                Rules
+              </Link>
+              <form action={toggleRoutine}>
+                <input type="hidden" name="routineId" value={r.routineId} />
+                <button className="btn small ghost">{r.enabled ? "Turn off" : "Turn on"}</button>
+              </form>
+            </div>
+          </div>
+        ))}
+      </section>
+
+      <section className="stack" style={{ marginTop: 28 }}>
+        <h2>Settings</h2>
+        <form action={saveSettings} className="card row">
+          <label className="check">
+            <input type="checkbox" name="askFirst" defaultChecked={user.askFirst} />
+            <span>Ask me first before changing any routine</span>
+          </label>
+          <button className="btn small">Save</button>
+        </form>
+        <div className="card row">
+          <div className="muted small">Units: {user.units}. To switch, go through setup again.</div>
+          <Link className="btn small" href="/setup">
+            Setup
+          </Link>
+        </div>
+        <div className="actions">
+          <form action={signOut}>
+            <button className="btn small ghost">Sign out</button>
+          </form>
+          <form action={deleteEverything}>
+            <button className="btn small danger">Delete all my data</button>
+          </form>
+        </div>
+      </section>
+    </div>
+  );
+}

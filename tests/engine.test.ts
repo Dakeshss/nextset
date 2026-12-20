@@ -1,0 +1,214 @@
+import { describe, expect, it } from "vitest";
+import { progress } from "../lib/rules/engine";
+import { guessRule } from "../lib/rules/guess";
+import { isStalled, e1rm } from "../lib/rules/stall";
+import type { RoutineExercise, RuleConfig, WorkoutExercise } from "../lib/types";
+import { KG_PER_LB, roundKg, fmt, defaultIncrement } from "../lib/units";
+
+const T = "79D0BB3A"; // bench press template id
+
+function routineEx(sets: RoutineExercise["sets"]): RoutineExercise {
+  return { exercise_template_id: T, sets, rest_seconds: 120, notes: "Pause at chest", superset_id: null };
+}
+function done(sets: Array<[kg: number | null, reps: number | null, rpe?: number | null, type?: string]>): WorkoutExercise {
+  return { exercise_template_id: T, sets: sets.map(([weight_kg, reps, rpe, type]) => ({ weight_kg, reps, rpe: rpe ?? null, type: type ?? "normal" })) };
+}
+const range = (kg: number, n: number, start = 8, end = 12) => Array.from({ length: n }, () => ({ type: "normal", weight_kg: kg, reps: null, rep_range: { start, end } }));
+const fixed = (kg: number, n: number, reps: number) => Array.from({ length: n }, () => ({ type: "normal", weight_kg: kg, reps }));
+const working = (sets: RoutineExercise["sets"]) => sets.filter((s) => s.type === "normal");
+
+const dbl: RuleConfig = { kind: "double", increment: 2.5, roundStep: 2.5 };
+const lin: RuleConfig = { kind: "linear", increment: 2.5, roundStep: 2.5 };
+
+describe("double progression", () => {
+  it("adds weight when every set hits the top of the range", () => {
+    const r = progress(routineEx(range(60, 3)), done([[60, 12], [60, 12], [60, 12]]), dbl, {}, "kg");
+    expect(r.changed).toBe(true);
+    expect(working(r.sets).every((s) => s.weight_kg === 62.5)).toBe(true);
+    expect(working(r.sets)[0].rep_range).toEqual({ start: 8, end: 12 });
+    expect(r.reason).toContain("62.5 kg");
+  });
+
+  it("holds when some sets are inside the range", () => {
+    const r = progress(routineEx(range(60, 3)), done([[60, 12], [60, 11], [60, 10]]), dbl, {}, "kg");
+    expect(r.changed).toBe(false);
+    expect(r.reason).toContain("Keep 60 kg");
+  });
+
+  it("counts a miss below the range, then deloads after two", () => {
+    const first = progress(routineEx(range(60, 3)), done([[60, 9], [60, 7], [60, 6]]), dbl, {}, "kg");
+    expect(first.changed).toBe(false);
+    expect(first.state.fails).toBe(1);
+    const second = progress(routineEx(range(60, 3)), done([[60, 8], [60, 7], [60, 6]]), dbl, first.state, "kg");
+    expect(working(second.sets)[0].weight_kg).toBe(55); // 54 rounded to 2.5
+    expect(second.state.fails).toBe(0);
+  });
+
+  it("treats a skipped set as a miss, not a success", () => {
+    const r = progress(routineEx(range(60, 3)), done([[60, 12], [60, 12]]), dbl, {}, "kg");
+    expect(working(r.sets)[0].weight_kg).toBe(60);
+    expect(r.state.fails).toBe(1);
+  });
+
+  it("follows the weight actually lifted when it differs from the plan", () => {
+    const r = progress(routineEx(range(60, 3)), done([[65, 10], [65, 10], [65, 9]]), dbl, {}, "kg");
+    expect(working(r.sets)[0].weight_kg).toBe(65);
+    expect(r.changed).toBe(true);
+  });
+
+  it("keeps warm-up sets untouched and in place", () => {
+    const sets = [{ type: "warmup", weight_kg: 20, reps: 10 }, ...range(60, 3)];
+    const r = progress(routineEx(sets), done([[20, 10, null, "warmup"], [60, 12], [60, 12], [60, 12]]), dbl, {}, "kg");
+    expect(r.sets[0]).toEqual({ type: "warmup", weight_kg: 20, reps: 10 });
+    expect(r.sets).toHaveLength(4);
+  });
+});
+
+describe("linear", () => {
+  it("adds the increment when all target reps are hit", () => {
+    const r = progress(routineEx(fixed(100, 5, 5)), done([[100, 5], [100, 5], [100, 5], [100, 5], [100, 6]]), { ...lin, increment: 5 }, {}, "kg");
+    expect(working(r.sets).every((s) => s.weight_kg === 105 && s.reps === 5)).toBe(true);
+  });
+
+  it("deloads 10% after three misses", () => {
+    let state = {};
+    let r;
+    for (let i = 0; i < 3; i++) {
+      r = progress(routineEx(fixed(100, 5, 5)), done([[100, 5], [100, 5], [100, 4], [100, 3], [100, 3]]), lin, state, "kg");
+      state = r.state;
+    }
+    expect(working(r!.sets)[0].weight_kg).toBe(90);
+    expect(r!.reason).toContain("deload 10%");
+  });
+});
+
+describe("pounds", () => {
+  it("rounds to 5 lb plates and stores exact kg", () => {
+    const kg135 = 135 * KG_PER_LB;
+    const rule: RuleConfig = { kind: "linear", increment: 5, roundStep: 5 };
+    const r = progress(routineEx(fixed(kg135, 3, 5)), done([[kg135, 5], [kg135, 5], [kg135, 5]]), rule, {}, "lb");
+    expect(working(r.sets)[0].weight_kg).toBeCloseTo(140 * KG_PER_LB, 3);
+    expect(r.reason).toContain("140 lb");
+  });
+
+  it("formats and rounds both units", () => {
+    expect(fmt(61.235, "lb")).toBe("135 lb");
+    expect(roundKg(61.2, 2.5, "kg")).toBe(60);
+    expect(roundKg(61.4, 2.5, "kg")).toBe(62.5);
+    expect(fmt(null, "kg")).toBe("bodyweight");
+  });
+});
+
+describe("RPE target", () => {
+  const rule: RuleConfig = { kind: "rpe", increment: 2.5, roundStep: 2.5, targetRpe: 8 };
+  it("adds weight when RPE is at least 1 under target", () => {
+    const r = progress(routineEx(fixed(80, 3, 5)), done([[80, 5, 6], [80, 5, 6.5], [80, 5, 7]]), rule, {}, "kg");
+    expect(working(r.sets)[0].weight_kg).toBe(82.5);
+  });
+  it("drops weight when RPE is at least 1 over target", () => {
+    const r = progress(routineEx(fixed(80, 3, 5)), done([[80, 5, 9], [80, 5, 9], [80, 5, 9.5]]), rule, {}, "kg");
+    expect(working(r.sets)[0].weight_kg).toBe(77.5);
+  });
+  it("holds on target", () => {
+    const r = progress(routineEx(fixed(80, 3, 5)), done([[80, 5, 7.5], [80, 5, 8], [80, 5, 8.5]]), rule, {}, "kg");
+    expect(r.changed).toBe(false);
+  });
+  it("falls back when no RPE is logged, and says so", () => {
+    const r = progress(routineEx(range(60, 3)), done([[60, 12], [60, 12], [60, 12]]), rule, {}, "kg");
+    expect(working(r.sets)[0].weight_kg).toBe(62.5);
+    expect(r.reason).toMatch(/^No RPE logged, used double progression/);
+  });
+});
+
+describe("top set and back-offs", () => {
+  it("raises the top set and sets back-offs at 90%", () => {
+    const rule: RuleConfig = { kind: "topset", increment: 5, roundStep: 2.5, backoffPct: 0.9 };
+    const sets = [...fixed(140, 1, 3), ...fixed(125, 3, 5)];
+    const r = progress(routineEx(sets), done([[140, 3], [125, 5], [125, 5], [125, 5]]), rule, {}, "kg");
+    const ws = working(r.sets);
+    expect(ws[0].weight_kg).toBe(145);
+    expect(ws.slice(1).every((s) => s.weight_kg === 130)).toBe(true); // 130.5 rounded to 130
+  });
+  it("holds the top set when it misses", () => {
+    const rule: RuleConfig = { kind: "topset", increment: 5, roundStep: 2.5, backoffPct: 0.9 };
+    const sets = [...fixed(140, 1, 3), ...fixed(125, 3, 5)];
+    const r = progress(routineEx(sets), done([[140, 2], [125, 5], [125, 5], [125, 5]]), rule, {}, "kg");
+    expect(working(r.sets)[0].weight_kg).toBe(140);
+    expect(r.reason).toContain("Holding the top set");
+  });
+});
+
+describe("GZCLP", () => {
+  const rule: RuleConfig = { kind: "gzclp", tier: "T1", increment: 2.5, roundStep: 2.5 };
+  it("passes at 5x3 and adds weight", () => {
+    const r = progress(routineEx(fixed(100, 5, 3)), done([[100, 3], [100, 3], [100, 3], [100, 3], [100, 6]]), rule, {}, "kg");
+    expect(working(r.sets)).toHaveLength(5);
+    expect(working(r.sets)[0].weight_kg).toBe(102.5);
+    expect(r.state.stage).toBe(0);
+  });
+  it("moves to 6x2 at the same weight on a miss", () => {
+    const r = progress(routineEx(fixed(100, 5, 3)), done([[100, 3], [100, 3], [100, 3], [100, 2], [100, 2]]), rule, {}, "kg");
+    expect(working(r.sets)).toHaveLength(6);
+    expect(working(r.sets).every((s) => s.reps === 2 && s.weight_kg === 100)).toBe(true);
+    expect(r.state.stage).toBe(1);
+  });
+  it("resets to 5x3 at 85% after failing 10x1", () => {
+    const r = progress(routineEx(fixed(100, 10, 1)), done(Array.from({ length: 9 }, () => [100, 1] as [number, number])), rule, {}, "kg");
+    expect(working(r.sets)).toHaveLength(5);
+    expect(working(r.sets)[0].weight_kg).toBe(85);
+    expect(r.state.stage).toBe(0);
+  });
+  it("runs T2 stages", () => {
+    const r = progress(routineEx(fixed(60, 3, 10)), done([[60, 10], [60, 9], [60, 8]]), { ...rule, tier: "T2" }, {}, "kg");
+    expect(working(r.sets).every((s) => s.reps === 8)).toBe(true);
+  });
+});
+
+describe("no-ops", () => {
+  it("hold never changes anything", () => {
+    const r = progress(routineEx(range(60, 3)), done([[60, 12], [60, 12], [60, 12]]), { ...dbl, kind: "hold" }, {}, "kg");
+    expect(r.changed).toBe(false);
+  });
+  it("skips bodyweight sets", () => {
+    const r = progress(routineEx(fixed(0, 3, 10)), done([[null, 10], [null, 10]]), lin, {}, "kg");
+    expect(r.changed).toBe(false);
+  });
+  it("skips when nothing was logged", () => {
+    const r = progress(routineEx(fixed(60, 3, 10)), done([]), lin, {}, "kg");
+    expect(r.changed).toBe(false);
+  });
+});
+
+describe("guessRule", () => {
+  it("uses double progression for rep ranges", () => {
+    const g = guessRule(routineEx(range(60, 3, 6, 10)), { id: T, equipment: "barbell", primary_muscle_group: "chest", type: "weight_reps" }, "kg");
+    expect(g).toMatchObject({ kind: "double", repMin: 6, repMax: 10, increment: 2.5 });
+  });
+  it("uses linear with 5 kg for lower-body barbell lifts", () => {
+    const g = guessRule(routineEx(fixed(100, 5, 5)), { id: "squat", equipment: "barbell", primary_muscle_group: "quadriceps", type: "weight_reps" }, "kg");
+    expect(g).toMatchObject({ kind: "linear", targetReps: 5, increment: 5 });
+  });
+  it("holds exercises without load", () => {
+    expect(guessRule(routineEx(fixed(0, 3, 10)), { id: "plank", type: "duration" }, "kg").kind).toBe("hold");
+  });
+  it("has dumbbell and pound defaults", () => {
+    expect(defaultIncrement("dumbbell", "chest", "kg").increment).toBe(2);
+    expect(defaultIncrement("barbell", "hamstrings", "lb").increment).toBe(10);
+  });
+});
+
+describe("stall detection", () => {
+  const entry = (id: string, day: number, kg: number, reps: number) => ({ workout_id: id, workout_start_time: `2026-12-${String(day).padStart(2, "0")}T10:00:00Z`, weight_kg: kg, reps, set_type: "normal" });
+  it("flags three sessions without a new best", () => {
+    const h = [entry("a", 1, 100, 5), entry("b", 4, 100, 5), entry("c", 8, 100, 4), entry("d", 11, 97.5, 5)];
+    expect(isStalled(h).stalled).toBe(true);
+  });
+  it("does not flag steady progress", () => {
+    const h = [entry("a", 1, 100, 5), entry("b", 4, 102.5, 5), entry("c", 8, 105, 5), entry("d", 11, 107.5, 5)];
+    expect(isStalled(h).stalled).toBe(false);
+  });
+  it("needs enough history", () => {
+    expect(isStalled([entry("a", 1, 100, 5)]).stalled).toBe(false);
+    expect(e1rm(100, 1)).toBe(100);
+  });
+});

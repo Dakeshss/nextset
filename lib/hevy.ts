@@ -1,0 +1,157 @@
+import { config } from "./config";
+import { decrypt, encrypt } from "./crypto";
+import { getKV, keys, type UserRecord } from "./store";
+import type { ExerciseHistoryEntry, ExerciseTemplate, Routine, Workout } from "./types";
+
+export interface Tokens {
+  access: string;
+  refresh: string;
+  expiresAt: number; // ms epoch
+}
+
+export interface TokenResponse {
+  access_token: string;
+  refresh_token: string;
+  expires_in: number;
+  user_id: string;
+  username?: string;
+  profile_pic?: string | null;
+}
+
+export class HevyError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+export function sealTokens(t: TokenResponse): string {
+  return encrypt(JSON.stringify({ access: t.access_token, refresh: t.refresh_token, expiresAt: Date.now() + t.expires_in * 1000 } satisfies Tokens));
+}
+
+export function openTokens(box: string): Tokens {
+  return JSON.parse(decrypt(box));
+}
+
+async function tokenRequest(params: Record<string, string>): Promise<TokenResponse> {
+  const res = await fetch(config.hevyToken, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+    body: new URLSearchParams({ ...params, client_id: config.clientId, client_secret: config.clientSecret }),
+  });
+  if (!res.ok) throw new HevyError(res.status, `Token request failed: ${res.status} ${await res.text().catch(() => "")}`.slice(0, 300));
+  return res.json();
+}
+
+export function exchangeCode(code: string) {
+  return tokenRequest({ grant_type: "authorization_code", code });
+}
+
+/**
+ * A valid access token for the user. Refresh tokens are single use, so the
+ * refreshed pair is saved with a conditional write. If another job refreshed
+ * first, we use the pair it saved instead.
+ */
+export async function getAccessToken(userId: string): Promise<string> {
+  const kv = getKV();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const cur = await kv.get<UserRecord>(keys.user(userId));
+    if (!cur) throw new HevyError(401, "User not connected");
+    const t = openTokens(cur.value.tokens);
+    if (t.expiresAt - 60_000 > Date.now()) return t.access;
+    let fresh: TokenResponse;
+    try {
+      fresh = await tokenRequest({ grant_type: "refresh_token", refresh_token: t.refresh });
+    } catch (e) {
+      // Someone else may have used this refresh token a moment ago.
+      const again = await kv.get<UserRecord>(keys.user(userId));
+      if (again && again.value.tokens !== cur.value.tokens) continue;
+      if (again) await kv.set(keys.user(userId), { ...again.value, disconnected: true });
+      throw e;
+    }
+    const next: UserRecord = { ...cur.value, tokens: sealTokens(fresh), disconnected: false };
+    if (await kv.set(keys.user(userId), next, { onlyIfMatch: cur.etag })) return fresh.access_token;
+  }
+  throw new HevyError(409, "Token refresh raced too many times");
+}
+
+export class HevyClient {
+  constructor(private userId: string, private token?: string) {}
+
+  private async call<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
+    const token = this.token ?? (await getAccessToken(this.userId));
+    const res = await fetch(`${config.hevyApi}${path}`, {
+      ...init,
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/json", ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
+    });
+    if (res.status === 401 && retry && !this.token) {
+      // Force a refresh on the next call by expiring the stored token.
+      const kv = getKV();
+      const cur = await kv.get<UserRecord>(keys.user(this.userId));
+      if (cur) {
+        const t = openTokens(cur.value.tokens);
+        await kv.set(keys.user(this.userId), { ...cur.value, tokens: encrypt(JSON.stringify({ ...t, expiresAt: 0 })) }, { onlyIfMatch: cur.etag });
+      }
+      return this.call(path, init, false);
+    }
+    if (res.status === 429 && retry) {
+      await new Promise((r) => setTimeout(r, 1500));
+      return this.call(path, init, false);
+    }
+    if (!res.ok) throw new HevyError(res.status, `${init.method ?? "GET"} ${path} failed: ${res.status} ${(await res.text().catch(() => "")).slice(0, 200)}`);
+    return res.status === 204 ? (undefined as T) : res.json();
+  }
+
+  getWorkout(id: string) {
+    return this.call<Workout>(`/v1/workouts/${encodeURIComponent(id)}`);
+  }
+
+  async getRoutine(id: string): Promise<Routine> {
+    const r = await this.call<{ routine: Routine } | Routine>(`/v1/routines/${encodeURIComponent(id)}`);
+    return "routine" in r ? r.routine : r;
+  }
+
+  async listRoutines(): Promise<Routine[]> {
+    const out: Routine[] = [];
+    for (let page = 1; page <= 20; page++) {
+      const r = await this.call<{ page: number; page_count: number; routines: Routine[] }>(`/v1/routines?page=${page}&pageSize=10`);
+      out.push(...(r.routines ?? []));
+      if (!r.page_count || page >= r.page_count) break;
+    }
+    return out;
+  }
+
+  async putRoutine(id: string, body: unknown): Promise<Routine> {
+    const r = await this.call<{ routine: Routine } | Routine | Routine[]>(`/v1/routines/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) });
+    if (Array.isArray(r)) return r[0];
+    return "routine" in r ? (r as { routine: Routine }).routine : (r as Routine);
+  }
+
+  async getTemplate(id: string): Promise<ExerciseTemplate | undefined> {
+    const kv = getKV();
+    const cached = await kv.get<ExerciseTemplate>(keys.template(this.userId, id));
+    if (cached) return cached.value;
+    try {
+      const t = await this.call<ExerciseTemplate>(`/v1/exercise_templates/${encodeURIComponent(id)}`);
+      await kv.set(keys.template(this.userId, id), t);
+      return t;
+    } catch {
+      return undefined;
+    }
+  }
+
+  async exerciseHistory(templateId: string): Promise<ExerciseHistoryEntry[]> {
+    const r = await this.call<{ exercise_history?: ExerciseHistoryEntry[] }>(`/v1/exercise_history/${encodeURIComponent(templateId)}`);
+    return r.exercise_history ?? [];
+  }
+
+  /** Workout events since a time, newest first. */
+  async workoutEventsSince(since: string): Promise<Array<{ type: string; workout?: Workout; id?: string }>> {
+    const out: Array<{ type: string; workout?: Workout; id?: string }> = [];
+    for (let page = 1; page <= 5; page++) {
+      const r = await this.call<{ page: number; page_count: number; events: Array<{ type: string; workout?: Workout; id?: string }> }>(`/v1/workouts/events?page=${page}&pageSize=10&since=${encodeURIComponent(since)}`);
+      out.push(...(r.events ?? []));
+      if (!r.page_count || page >= r.page_count) break;
+    }
+    return out;
+  }
+}

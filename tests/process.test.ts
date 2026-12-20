@@ -1,0 +1,184 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { HevyClient } from "../lib/hevy";
+import { approveChange, buildRoutineRules, processWorkout, syncUser, undoChange } from "../lib/process";
+import { getRules, listChanges, MemoryKV, saveUser, setKV, updateRules, type UserRecord } from "../lib/store";
+import type { ExerciseTemplate, Routine, Workout } from "../lib/types";
+
+class FakeHevy {
+  puts: Array<{ id: string; body: any }> = [];
+  routines = new Map<string, Routine>();
+  workouts = new Map<string, Workout>();
+  templates: Record<string, ExerciseTemplate> = {
+    BENCH: { id: "BENCH", title: "Bench Press (Barbell)", type: "weight_reps", equipment: "barbell", primary_muscle_group: "chest" },
+    SQUAT: { id: "SQUAT", title: "Squat (Barbell)", type: "weight_reps", equipment: "barbell", primary_muscle_group: "quadriceps" },
+    PLANK: { id: "PLANK", title: "Plank", type: "duration", equipment: "none", primary_muscle_group: "abdominals" },
+  };
+  events: Array<{ type: string; workout?: Workout }> = [];
+  async getWorkout(id: string) {
+    const w = this.workouts.get(id);
+    if (!w) throw new Error("404");
+    return structuredClone(w);
+  }
+  async getRoutine(id: string) {
+    return structuredClone(this.routines.get(id)!);
+  }
+  async putRoutine(id: string, body: any) {
+    this.puts.push({ id, body });
+    const cur = this.routines.get(id)!;
+    this.routines.set(id, { ...cur, title: body.routine.title, exercises: body.routine.exercises.map((e: any, index: number) => ({ ...e, index, title: cur.exercises[index]?.title })) });
+    return this.routines.get(id)!;
+  }
+  async getTemplate(id: string) {
+    return this.templates[id];
+  }
+  async exerciseHistory() {
+    return [];
+  }
+  async workoutEventsSince() {
+    return this.events;
+  }
+  async listRoutines() {
+    return [...this.routines.values()];
+  }
+}
+
+const routine = (): Routine => ({
+  id: "R1",
+  title: "Full body A",
+  exercises: [
+    { index: 0, title: "Bench Press (Barbell)", exercise_template_id: "BENCH", superset_id: null, rest_seconds: 180, notes: "Elbows tucked", sets: [{ type: "warmup", weight_kg: 40, reps: 8 }, ...Array.from({ length: 3 }, () => ({ type: "normal", weight_kg: 60, reps: null, rep_range: { start: 8, end: 12 } }))] },
+    { index: 1, title: "Squat (Barbell)", exercise_template_id: "SQUAT", superset_id: null, rest_seconds: 180, notes: null, sets: Array.from({ length: 5 }, () => ({ type: "normal", weight_kg: 100, reps: 5 })) },
+    { index: 2, title: "Plank", exercise_template_id: "PLANK", superset_id: null, rest_seconds: 60, notes: null, sets: [{ type: "normal", duration_seconds: 60 }] },
+  ],
+});
+
+const workout = (id: string, bench: number[], squat: number[], benchKg = 60, squatKg = 100): Workout => ({
+  id,
+  title: "Full body A",
+  routine_id: "R1",
+  start_time: "2026-12-21T09:00:00Z",
+  exercises: [
+    { exercise_template_id: "BENCH", sets: [{ type: "warmup", weight_kg: 40, reps: 8 }, ...bench.map((r) => ({ type: "normal", weight_kg: benchKg, reps: r }))] },
+    { exercise_template_id: "SQUAT", sets: squat.map((r) => ({ type: "normal", weight_kg: squatKg, reps: r })) },
+    { exercise_template_id: "PLANK", sets: [{ type: "normal", duration_seconds: 60 }] },
+  ],
+});
+
+const user = (over: Partial<UserRecord> = {}): UserRecord => ({ userId: "U1", username: "lifter", profilePic: null, tokens: "x", units: "kg", askFirst: false, connectedAt: "2026-12-20T00:00:00Z", ...over });
+
+let hevy: FakeHevy;
+const client = () => hevy as unknown as HevyClient;
+
+async function manage() {
+  const rr = await buildRoutineRules(client(), routine(), undefined, "kg");
+  await updateRules("U1", (r) => {
+    r.routines.R1 = rr;
+  });
+}
+
+beforeEach(async () => {
+  setKV(new MemoryKV());
+  hevy = new FakeHevy();
+  hevy.routines.set("R1", routine());
+  await saveUser(user());
+});
+
+describe("processWorkout", () => {
+  it("writes the next session into the routine and keeps everything else", async () => {
+    await manage();
+    hevy.workouts.set("W1", workout("W1", [12, 12, 12], [5, 5, 5, 5, 5]));
+    const r = await processWorkout("U1", "W1", client());
+    expect(r.status).toBe("applied");
+    expect(hevy.puts).toHaveLength(1);
+    const ex = hevy.puts[0].body.routine.exercises;
+    expect(ex[0].sets[0]).toMatchObject({ type: "warmup", weight_kg: 40 });
+    expect(ex[0].sets[1]).toMatchObject({ weight_kg: 62.5, rep_range: { start: 8, end: 12 } });
+    expect(ex[0].notes).toMatch(/^Elbows tucked\nNextSet: /);
+    expect(ex[1].sets.every((s: any) => s.weight_kg === 105)).toBe(true); // lower body +5
+    expect(ex[2].sets[0]).toMatchObject({ duration_seconds: 60 });
+    expect(ex[0].rest_seconds).toBe(180);
+  });
+
+  it("ignores duplicate webhooks", async () => {
+    await manage();
+    hevy.workouts.set("W1", workout("W1", [12, 12, 12], [5, 5, 5, 5, 5]));
+    await processWorkout("U1", "W1", client());
+    expect((await processWorkout("U1", "W1", client())).status).toBe("duplicate");
+    expect(hevy.puts).toHaveLength(1);
+  });
+
+  it("skips routines the user hasn't turned on", async () => {
+    hevy.workouts.set("W1", workout("W1", [12, 12, 12], [5, 5, 5, 5, 5]));
+    expect((await processWorkout("U1", "W1", client())).status).toBe("skipped");
+    expect(hevy.puts).toHaveLength(0);
+  });
+
+  it("records a no-change session without writing", async () => {
+    await manage();
+    hevy.workouts.set("W1", workout("W1", [10, 10, 9], [5, 5, 5, 5, 4]));
+    expect((await processWorkout("U1", "W1", client())).status).toBe("nochange");
+    expect(hevy.puts).toHaveLength(0);
+    const rules = await getRules("U1");
+    expect(rules.routines.R1.exercises["1:SQUAT"].state.fails).toBe(1);
+  });
+
+  it("releases the claim when something fails, so a retry works", async () => {
+    await manage();
+    await expect(processWorkout("U1", "missing", client())).rejects.toThrow();
+    hevy.workouts.set("missing", workout("missing", [12, 12, 12], [5, 5, 5, 5, 5]));
+    expect((await processWorkout("U1", "missing", client())).status).toBe("applied");
+  });
+});
+
+describe("ask me first, approve and undo", () => {
+  it("waits for approval, then applies", async () => {
+    await saveUser(user({ askFirst: true }));
+    await manage();
+    hevy.workouts.set("W1", workout("W1", [12, 12, 12], [5, 5, 5, 5, 5]));
+    const r = await processWorkout("U1", "W1", client());
+    expect(r.status).toBe("pending");
+    expect(hevy.puts).toHaveLength(0);
+    await approveChange("U1", r.changeId!, client());
+    expect(hevy.puts).toHaveLength(1);
+    expect((await listChanges("U1"))[0].status).toBe("applied");
+  });
+
+  it("undo puts back the old sets and note, keeping later edits made in Hevy", async () => {
+    await manage();
+    hevy.workouts.set("W1", workout("W1", [12, 12, 12], [5, 5, 5, 5, 5]));
+    const r = await processWorkout("U1", "W1", client());
+    // The lifter renames the routine in Hevy afterwards.
+    hevy.routines.get("R1")!.title = "Full body A (renamed)";
+    await undoChange("U1", r.changeId!, client());
+    const last = hevy.puts.at(-1)!.body.routine;
+    expect(last.title).toBe("Full body A (renamed)");
+    expect(last.exercises[0].sets[1].weight_kg).toBe(60);
+    expect(last.exercises[0].notes).toBe("Elbows tucked");
+    expect(last.exercises[1].sets[0].weight_kg).toBe(100);
+    const rules = await getRules("U1");
+    expect(rules.routines.R1.exercises["1:SQUAT"].state).toEqual({});
+  });
+
+  it("only allows undoing the newest change", async () => {
+    await manage();
+    hevy.workouts.set("W1", workout("W1", [12, 12, 12], [5, 5, 5, 5, 5]));
+    const first = await processWorkout("U1", "W1", client());
+    hevy.workouts.set("W2", workout("W2", [12, 12, 12], [5, 5, 5, 5, 5], 62.5, 105));
+    await new Promise((r) => setTimeout(r, 5));
+    expect((await processWorkout("U1", "W2", client())).status).toBe("applied");
+    await expect(undoChange("U1", first.changeId!, client())).rejects.toThrow(/latest/);
+  });
+});
+
+describe("syncUser", () => {
+  it("catches up on workouts the webhook missed, but not ones from before connecting", async () => {
+    await manage();
+    const old = { ...workout("OLD", [12, 12, 12], [5, 5, 5, 5, 5]), created_at: "2026-12-01T00:00:00Z" } as Workout;
+    const fresh = { ...workout("NEW", [12, 12, 12], [5, 5, 5, 5, 5]), created_at: "2026-12-21T00:00:00Z" } as Workout;
+    hevy.workouts.set("OLD", old);
+    hevy.workouts.set("NEW", fresh);
+    hevy.events = [{ type: "updated", workout: fresh }, { type: "updated", workout: old }];
+    expect((await syncUser("U1", client())).processed).toBe(1);
+    expect(hevy.puts).toHaveLength(1);
+  });
+});

@@ -1,0 +1,135 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { HevyClient } from "@/lib/hevy";
+import { approveChange, buildRoutineRules, rejectChange, syncUser, undoChange } from "@/lib/process";
+import { clearSession, requireUser } from "@/lib/session";
+import { deleteUserData, getRules, saveUser, updateRules, type RoutineRules } from "@/lib/store";
+import type { RuleConfig, RuleKind, Units } from "@/lib/types";
+
+const KINDS: RuleKind[] = ["double", "linear", "rpe", "topset", "gzclp", "hold"];
+
+function num(v: FormDataEntryValue | null, fallback?: number): number | undefined {
+  if (v == null || v === "") return fallback;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+export async function saveSetup(form: FormData) {
+  const user = await requireUser();
+  const units: Units = form.get("units") === "lb" ? "lb" : "kg";
+  const askFirst = form.get("askFirst") === "on";
+  const chosen = new Set(form.getAll("routine").map(String));
+  const client = new HevyClient(user.userId);
+  const routines = await client.listRoutines();
+  const unitsChanged = units !== user.units;
+  await saveUser({ ...user, units, askFirst });
+  const existing = await getRules(user.userId);
+  const built: RoutineRules[] = [];
+  for (const r of routines) {
+    if (!chosen.has(r.id) && !existing.routines[r.id]) continue;
+    // Changing units resets increments, which are stored in the user's units.
+    const rr = await buildRoutineRules(client, r, unitsChanged ? undefined : existing.routines[r.id], units);
+    rr.enabled = chosen.has(r.id);
+    built.push(rr);
+  }
+  await updateRules(user.userId, (rec) => {
+    for (const rr of built) rec.routines[rr.routineId] = rr;
+  });
+  await saveUser({ ...user, units, askFirst, setupDone: true });
+  revalidatePath("/dashboard");
+  redirect("/dashboard?welcome=1");
+}
+
+export async function saveRoutineRules(form: FormData) {
+  const user = await requireUser();
+  const routineId = String(form.get("routineId"));
+  await updateRules(user.userId, (rec) => {
+    const rr = rec.routines[routineId];
+    if (!rr) return;
+    rr.enabled = form.get("enabled") === "on";
+    for (const [k, er] of Object.entries(rr.exercises)) {
+      const p = (f: string) => form.get(`${k}__${f}`);
+      const kind = String(p("kind")) as RuleKind;
+      if (!KINDS.includes(kind)) continue;
+      const rule: RuleConfig = {
+        kind,
+        increment: num(p("increment"), er.rule.increment)!,
+        roundStep: num(p("roundStep"), er.rule.roundStep)!,
+        repMin: num(p("repMin")),
+        repMax: num(p("repMax")),
+        targetReps: num(p("targetReps")),
+        targetRpe: num(p("targetRpe")),
+        backoffPct: num(p("backoffPct")) != null ? num(p("backoffPct"))! / 100 : undefined,
+        tier: p("tier") === "T2" ? "T2" : "T1",
+        askFirst: p("askFirst") === "on",
+      };
+      const kindChanged = kind !== er.rule.kind;
+      er.rule = rule;
+      if (kindChanged) er.state = {};
+    }
+  });
+  revalidatePath("/dashboard");
+  redirect(`/routines/${routineId}?saved=1`);
+}
+
+export async function toggleRoutine(form: FormData) {
+  const user = await requireUser();
+  const id = String(form.get("routineId"));
+  await updateRules(user.userId, (rec) => {
+    if (rec.routines[id]) rec.routines[id].enabled = !rec.routines[id].enabled;
+  });
+  revalidatePath("/dashboard");
+}
+
+export async function saveSettings(form: FormData) {
+  const user = await requireUser();
+  await saveUser({ ...user, askFirst: form.get("askFirst") === "on" });
+  revalidatePath("/dashboard");
+}
+
+async function changeAction(form: FormData, fn: (userId: string, id: string) => Promise<void>) {
+  const user = await requireUser();
+  const id = String(form.get("changeId"));
+  try {
+    await fn(user.userId, id);
+  } catch (e) {
+    redirect(`/dashboard?error=${encodeURIComponent((e as Error).message)}`);
+  }
+  revalidatePath("/dashboard");
+}
+
+export async function approve(form: FormData) {
+  await changeAction(form, (u, id) => approveChange(u, id));
+}
+export async function reject(form: FormData) {
+  await changeAction(form, (u, id) => rejectChange(u, id));
+}
+export async function undo(form: FormData) {
+  await changeAction(form, (u, id) => undoChange(u, id));
+}
+
+export async function syncNow() {
+  const user = await requireUser();
+  let n = 0;
+  try {
+    n = (await syncUser(user.userId)).processed;
+  } catch (e) {
+    redirect(`/dashboard?error=${encodeURIComponent("Sync failed: " + (e as Error).message)}`);
+  }
+  revalidatePath("/dashboard");
+  redirect(`/dashboard?synced=${n}`);
+}
+
+export async function signOut() {
+  await clearSession();
+  redirect("/");
+}
+
+export async function deleteEverything() {
+  const user = await requireUser();
+  await deleteUserData(user.userId);
+  await clearSession();
+  redirect("/?deleted=1");
+}

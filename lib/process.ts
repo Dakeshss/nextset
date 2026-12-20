@@ -1,0 +1,192 @@
+import { randomId } from "./crypto";
+import { HevyClient } from "./hevy";
+import { applyEdits, pairExercises, toPutBody, type ExerciseEdit } from "./routine";
+import { progress } from "./rules/engine";
+import { guessRule } from "./rules/guess";
+import { isStalled } from "./rules/stall";
+import { getChange, getKV, getRules, getUser, getVersion, keys, listChanges, saveChange, saveUser, saveVersion, updateRules, type ChangeItem, type ChangeRecord, type ExerciseRule, type RoutineRules } from "./store";
+import type { Routine } from "./types";
+import { fmt } from "./units";
+
+export const exerciseKey = (index: number, templateId: string) => `${index}:${templateId}`;
+
+function newChangeId() {
+  return `${new Date().toISOString().replace(/[:.]/g, "-")}_${randomId(4)}`;
+}
+
+/** Build rules for every exercise in a routine, keeping any the user already set. */
+export async function buildRoutineRules(client: HevyClient, routine: Routine, existing: RoutineRules | undefined, units: "kg" | "lb"): Promise<RoutineRules> {
+  const exercises: Record<string, ExerciseRule> = {};
+  for (const [index, ex] of routine.exercises.entries()) {
+    const k = exerciseKey(index, ex.exercise_template_id);
+    const prev = existing?.exercises[k];
+    if (prev) {
+      exercises[k] = { ...prev, title: ex.title ?? prev.title };
+      continue;
+    }
+    const template = await client.getTemplate(ex.exercise_template_id);
+    exercises[k] = { title: ex.title ?? template?.title ?? "Exercise", templateId: ex.exercise_template_id, index, rule: guessRule(ex, template, units), state: {} };
+  }
+  return { routineId: routine.id, title: routine.title, enabled: existing?.enabled ?? true, exercises };
+}
+
+export type ProcessResult = { status: "duplicate" | "skipped" | "nochange" | "applied" | "pending"; changeId?: string; reason?: string };
+
+/**
+ * The whole job for one saved workout. Safe to call twice for the same
+ * workout: the first call claims it and the second returns "duplicate".
+ */
+export async function processWorkout(userId: string, workoutId: string, client = new HevyClient(userId)): Promise<ProcessResult> {
+  const kv = getKV();
+  const claimKey = keys.processed(userId, workoutId);
+  if (!(await kv.set(claimKey, { at: new Date().toISOString() }, { onlyIfNew: true }))) return { status: "duplicate" };
+  try {
+    const user = await getUser(userId);
+    if (!user) return { status: "skipped", reason: "unknown user" };
+    const workout = await client.getWorkout(workoutId);
+    const routineId = workout.routine_id;
+    if (!routineId) return { status: "skipped", reason: "not started from a routine" };
+    const rules = await getRules(userId);
+    const managed = rules.routines[routineId];
+    if (!managed?.enabled) return { status: "skipped", reason: "routine not managed" };
+
+    const routine = await client.getRoutine(routineId);
+    const filled = await buildRoutineRules(client, routine, managed, user.units);
+
+    const items: ChangeItem[] = [];
+    let historyCalls = 0;
+    for (const { index, routineEx, done } of pairExercises(routine, workout)) {
+      const er = filled.exercises[exerciseKey(index, routineEx.exercise_template_id)];
+      if (!er) continue;
+      const r = progress(routineEx, done, er.rule, er.state, user.units);
+      const item: ChangeItem = { index, templateId: er.templateId, title: er.title, ruleKind: er.rule.kind, changed: r.changed, before: routineEx.sets, after: r.sets, reason: r.reason, prevState: er.state, nextState: r.state };
+      const raised = r.changed && (r.sets.find((s) => s.type !== "warmup")?.weight_kg ?? 0) > (routineEx.sets.find((s) => s.type !== "warmup")?.weight_kg ?? 0);
+      if (er.rule.kind !== "hold" && !raised && historyCalls < 4) {
+        historyCalls++;
+        try {
+          const st = isStalled(await client.exerciseHistory(er.templateId));
+          if (st.stalled && st.best) item.stall = `No new best in 3 sessions (best estimated 1RM ${fmt(st.best, user.units)}). Consider a deload week or swapping the variation.`;
+        } catch {
+          /* history is optional */
+        }
+      }
+      items.push(item);
+    }
+
+    // Rule state moves with the session, whether or not the edit is approved.
+    await updateRules(userId, (rec) => {
+      const rr = (rec.routines[routineId] ??= filled);
+      rr.title = routine.title;
+      for (const [k, v] of Object.entries(filled.exercises)) rr.exercises[k] ??= v;
+      for (const it of items) {
+        const k = exerciseKey(it.index, it.templateId);
+        if (rr.exercises[k]) rr.exercises[k].state = it.nextState;
+      }
+    });
+
+    const changedItems = items.filter((i) => i.changed);
+    const edits: ExerciseEdit[] = changedItems.map((i) => ({ index: i.index, exercise_template_id: i.templateId, sets: i.after, note: i.reason }));
+    const change: ChangeRecord = {
+      id: newChangeId(),
+      userId,
+      workoutId,
+      workoutTitle: workout.title ?? routine.title,
+      routineId,
+      routineTitle: routine.title,
+      createdAt: new Date().toISOString(),
+      status: "nochange",
+      items,
+      edits,
+    };
+    if (edits.length === 0) {
+      await saveChange(change);
+      return { status: "nochange", changeId: change.id };
+    }
+    const ask = user.askFirst || changedItems.some((i) => filled.exercises[exerciseKey(i.index, i.templateId)]?.rule.askFirst);
+    if (ask) {
+      change.status = "pending";
+      await saveChange(change);
+      return { status: "pending", changeId: change.id };
+    }
+    await saveVersion(userId, change.id, routine);
+    await client.putRoutine(routineId, toPutBody(applyEdits(routine, edits)));
+    change.status = "applied";
+    await saveChange(change);
+    return { status: "applied", changeId: change.id };
+  } catch (e) {
+    // Let Hevy's retry (or the next sync) try again.
+    await kv.delete(claimKey);
+    throw e;
+  }
+}
+
+export async function approveChange(userId: string, changeId: string, client = new HevyClient(userId)) {
+  const c = await getChange(userId, changeId);
+  if (!c || c.status !== "pending") throw new Error("This change is not waiting for approval.");
+  const routine = await client.getRoutine(c.routineId);
+  await saveVersion(userId, c.id, routine);
+  await client.putRoutine(c.routineId, toPutBody(applyEdits(routine, c.edits)));
+  await saveChange({ ...c, status: "applied" });
+}
+
+export async function rejectChange(userId: string, changeId: string) {
+  const c = await getChange(userId, changeId);
+  if (!c || c.status !== "pending") throw new Error("This change is not waiting for approval.");
+  await saveChange({ ...c, status: "rejected" });
+}
+
+/** The newest applied change for a routine is the only one that can be undone. */
+export async function canUndo(userId: string, c: ChangeRecord, recent?: ChangeRecord[]) {
+  if (c.status !== "applied") return false;
+  const list = recent ?? (await listChanges(userId, 50));
+  const newest = list.find((x) => x.routineId === c.routineId && x.status === "applied");
+  return newest?.id === c.id;
+}
+
+export async function undoChange(userId: string, changeId: string, client = new HevyClient(userId)) {
+  const c = await getChange(userId, changeId);
+  if (!c || !(await canUndo(userId, c))) throw new Error("Only the latest change to a routine can be undone.");
+  const snapshot = await getVersion(userId, c.id);
+  const current = await client.getRoutine(c.routineId);
+  // Put back only what NextSet changed, so edits made in Hevy since then survive.
+  const reverse: ExerciseEdit[] = c.edits.map((e) => {
+    const was = snapshot?.exercises[e.index];
+    const before = c.items.find((i) => i.index === e.index && i.templateId === e.exercise_template_id)?.before ?? was?.sets ?? e.sets;
+    return { index: e.index, exercise_template_id: e.exercise_template_id, sets: before, note: was?.notes ?? null, exactNote: true };
+  });
+  await client.putRoutine(c.routineId, toPutBody(applyEdits(current, reverse)));
+  await updateRules(userId, (rec) => {
+    const rr = rec.routines[c.routineId];
+    if (!rr) return;
+    for (const it of c.items) {
+      const k = exerciseKey(it.index, it.templateId);
+      if (rr.exercises[k]) rr.exercises[k].state = it.prevState;
+    }
+  });
+  await saveChange({ ...c, status: "undone" });
+}
+
+/**
+ * Catch up on workouts the webhook missed (e.g. if our site was down).
+ * Only workouts created after the user connected are processed.
+ */
+export async function syncUser(userId: string, client = new HevyClient(userId)) {
+  const user = await getUser(userId);
+  if (!user || user.disconnected) return { processed: 0 };
+  const since = user.lastSyncAt ?? user.connectedAt;
+  const startedAt = new Date().toISOString();
+  const events = await client.workoutEventsSince(since);
+  const fresh = events
+    .map((e) => e.workout)
+    .filter((w): w is NonNullable<typeof w> => !!w && !!w.id && !!w.routine_id)
+    .filter((w) => ((w as { created_at?: string }).created_at ?? w.start_time ?? "") >= user.connectedAt)
+    .reverse();
+  let processed = 0;
+  for (const w of fresh) {
+    const r = await processWorkout(userId, w.id, client).catch(() => null);
+    if (r && r.status !== "duplicate") processed++;
+  }
+  const latest = await getUser(userId);
+  if (latest) await saveUser({ ...latest, lastSyncAt: startedAt });
+  return { processed };
+}

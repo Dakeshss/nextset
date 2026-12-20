@@ -1,0 +1,31 @@
+function req(name: string): string {
+  const v = process.env[name];
+  if (!v) throw new Error(`Missing environment variable ${name}. See README "Deploy".`);
+  return v;
+}
+
+export const config = {
+  get clientId() {
+    return req("HEVY_CLIENT_ID");
+  },
+  get clientSecret() {
+    return req("HEVY_CLIENT_SECRET");
+  },
+  get sessionSecret() {
+    return req("SESSION_SECRET");
+  },
+  /** Public base URL. Netlify sets URL automatically; APP_URL overrides it. */
+  get appUrl() {
+    return (process.env.APP_URL || process.env.URL || "http://localhost:3000").replace(/\/$/, "");
+  },
+  // Overridable only for local testing against a mock server.
+  get hevyAuthorize() {
+    return process.env.HEVY_AUTHORIZE_URL || "https://hevy.com/oauth/authorize";
+  },
+  get hevyToken() {
+    return process.env.HEVY_TOKEN_URL || "https://hevy.com/api/token";
+  },
+  get hevyApi() {
+    return process.env.HEVY_API_URL || "https://api.hevyapp.com";
+  },
+};
