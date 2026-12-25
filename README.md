@@ -37,7 +37,7 @@ Long-time Hevy users keep asking for the same thing: progression on *their own* 
 
 ## How it works
 
-1. **Connect** with Hevy OAuth. Scopes: `read-workout`, `modify-routine`.
+1. **Connect** with Hevy OAuth. Scopes: `read-workout`, `modify-routine`, `read-exercise`.
 2. **Pick routines.** Rules are guessed per exercise: a rep range becomes double progression, fixed reps become linear, timed or bodyweight exercises are held.
 3. **Hevy POSTs `workout.created`** to `/api/webhook`. The signature is checked, and NextSet answers 200 and processes in the background.
 4. The job fetches the workout and its routine, runs the rules engine (`lib/rules/engine.ts`, pure functions), saves a snapshot, and `PUT`s the updated routine.
@@ -76,7 +76,7 @@ curl "http://localhost:4010/_fire?w=W1"
 1. Create an OAuth app at [developers.hevy.com/apps](https://developers.hevy.com/apps):
    - Redirect URI: `https://YOUR-SITE/api/oauth/callback`
    - Webhook URL: `https://YOUR-SITE/api/webhook`
-   - Scopes: `read-workout`, `modify-routine`
+   - Scopes: `read-workout`, `modify-routine`, `read-exercise`
 2. On Netlify, import this repo and set the environment variables `HEVY_CLIENT_ID` and `HEVY_CLIENT_SECRET`. `SESSION_SECRET` is optional; without it a key is derived from the client secret.
 3. Deploy. Netlify Blobs and the hourly sync work automatically.
 

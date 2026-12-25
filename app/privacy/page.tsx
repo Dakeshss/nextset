@@ -7,7 +7,7 @@ export default function Privacy() {
       <p className="muted">Last updated 21 December 2026.</p>
       <h3>What NextSet can access</h3>
       <p>
-        When you connect, Hevy shows the permissions NextSet asks for: reading workouts and exercise history, and reading and editing routines. Hevy also shares your username and profile picture with every app.
+        When you connect, Hevy shows the permissions NextSet asks for: reading workouts and exercise history, reading and editing routines, and reading exercise details (name, equipment, muscle group). Hevy also shares your username and profile picture with every app.
       </p>
       <h3>What is stored</h3>
       <ul>

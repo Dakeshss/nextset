@@ -85,7 +85,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
         <h2>How it works</h2>
         <ol className="steps">
           <li>
-            <b>Connect Hevy.</b> <span className="muted">One tap. NextSet asks to read workouts and edit routines, nothing else.</span>
+            <b>Connect Hevy.</b> <span className="muted">One tap. NextSet asks to read workouts and exercises and to edit routines, nothing else.</span>
           </li>
           <li>
             <b>Pick your routines.</b> <span className="muted">A rule is guessed for every exercise from how it&apos;s set up. A rep range becomes double progression, fixed reps become linear. Change any of them.</span>
