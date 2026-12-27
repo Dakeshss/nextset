@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { approve, deleteEverything, reject, saveSettings, signOut, syncNow, toggleRoutine, undo } from "@/app/actions";
+import { approve, deleteEverything, refreshNow, reject, saveSettings, signOut, syncNow, toggleRoutine, undo } from "@/app/actions";
+import { refreshRoutines } from "@/lib/process";
 import { summarizeSets, when } from "@/lib/format";
 import { canUndo } from "@/lib/process";
 import { RULE_LABELS } from "@/lib/rules/guess";
@@ -74,6 +75,9 @@ function ChangeCard({ c, units, undoable }: { c: ChangeRecord; units: Units; und
 export default async function Dashboard({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
   const user = await requireUser();
+  // Pick up edits made to routines in Hevy, at most every 5 minutes.
+  const stale = !user.routinesRefreshedAt || Date.now() - Date.parse(user.routinesRefreshedAt) > 5 * 60_000;
+  if (stale) await refreshRoutines(user.userId).catch((e) => console.error("refreshRoutines", e));
   const [rules, changes] = await Promise.all([getRules(user.userId), listChanges(user.userId, 40)]);
   const routines = Object.values(rules.routines).sort((a, b) => a.title.localeCompare(b.title));
   const applied = changes.filter((c) => c.status === "applied").reduce((n, c) => n + c.items.filter((i) => i.changed).length, 0);
@@ -90,6 +94,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </div>
       )}
       {sp.error && <div className="notice err">{sp.error}</div>}
+      {sp.refreshed && <div className="notice ok">Routines re-read from Hevy.</div>}
       {sp.synced != null && <div className="notice">Sync finished: {sp.synced === "0" ? "nothing new" : `${sp.synced} workout(s) processed`}.</div>}
       {user.disconnected && (
         <div className="notice err">
@@ -151,9 +156,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       <section className="stack" style={{ marginTop: 28 }}>
         <div className="row">
           <h2 style={{ margin: 0 }}>Routines</h2>
-          <Link className="btn small" href="/setup">
-            Add routines
-          </Link>
+          <div className="actions" style={{ marginTop: 0 }}>
+            <form action={refreshNow}>
+              <button className="btn small ghost">Refresh from Hevy</button>
+            </form>
+            <Link className="btn small" href="/setup">
+              Add routines
+            </Link>
+          </div>
         </div>
         {routines.length === 0 && <div className="card muted">No routines yet. <Link href="/setup">Pick some</Link>.</div>}
         {routines.map((r) => (
@@ -162,6 +172,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               <b>{r.title}</b>
               <div className="muted small">
                 {Object.keys(r.exercises).length} exercises · {r.enabled ? "On" : "Off"}
+              </div>
+              <div className="muted small">
+                {Object.values(r.exercises)
+                  .sort((a, b) => a.index - b.index)
+                  .map((e) => e.title)
+                  .join(" · ")}
               </div>
             </div>
             <div className="actions" style={{ marginTop: 0 }}>

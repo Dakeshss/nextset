@@ -80,6 +80,7 @@ export interface UserRecord {
   askFirst: boolean;
   connectedAt: string;
   lastSyncAt?: string;
+  routinesRefreshedAt?: string;
   setupDone?: boolean;
   disconnected?: boolean;
 }

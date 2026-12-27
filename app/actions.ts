@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { HevyClient } from "@/lib/hevy";
-import { approveChange, buildRoutineRules, rejectChange, syncUser, undoChange } from "@/lib/process";
+import { approveChange, buildRoutineRules, refreshRoutines, rejectChange, syncUser, undoChange } from "@/lib/process";
 import { clearSession, requireUser } from "@/lib/session";
 import { deleteUserData, getRules, saveUser, updateRules, type RoutineRules } from "@/lib/store";
 import type { RuleConfig, RuleKind, Units } from "@/lib/types";
@@ -120,6 +120,17 @@ export async function syncNow() {
   }
   revalidatePath("/dashboard");
   redirect(`/dashboard?synced=${n}`);
+}
+
+export async function refreshNow() {
+  const user = await requireUser();
+  try {
+    await refreshRoutines(user.userId);
+  } catch (e) {
+    redirect(`/dashboard?error=${encodeURIComponent("Couldn't read routines from Hevy: " + (e as Error).message)}`);
+  }
+  revalidatePath("/dashboard");
+  redirect("/dashboard?refreshed=1");
 }
 
 export async function signOut() {

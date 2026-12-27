@@ -17,11 +17,16 @@ function newChangeId() {
 /** Build rules for every exercise in a routine, keeping any the user already set. */
 export async function buildRoutineRules(client: HevyClient, routine: Routine, existing: RoutineRules | undefined, units: "kg" | "lb"): Promise<RoutineRules> {
   const exercises: Record<string, ExerciseRule> = {};
+  const used = new Set<string>();
   for (const [index, ex] of routine.exercises.entries()) {
     const k = exerciseKey(index, ex.exercise_template_id);
-    const prev = existing?.exercises[k];
-    if (prev) {
-      exercises[k] = { ...prev, title: ex.title ?? prev.title };
+    // Same slot first; if the exercise moved, keep its rule and progress from its old slot.
+    let prevKey: string | undefined = existing?.exercises[k] ? k : undefined;
+    if (!prevKey && existing) prevKey = Object.keys(existing.exercises).find((key) => !used.has(key) && existing.exercises[key].templateId === ex.exercise_template_id && !routine.exercises.some((o, i) => i !== index && exerciseKey(i, o.exercise_template_id) === key));
+    const prev = prevKey ? existing!.exercises[prevKey] : undefined;
+    if (prev && prevKey) {
+      used.add(prevKey);
+      exercises[k] = { ...prev, index, title: ex.title ?? prev.title };
       continue;
     }
     const template = await client.getTemplate(ex.exercise_template_id);
@@ -170,9 +175,60 @@ export async function undoChange(userId: string, changeId: string, client = new 
  * Catch up on workouts the webhook missed (e.g. if our site was down).
  * Only workouts created after the user connected are processed.
  */
+/**
+ * Re-read every routine NextSet knows about from Hevy, so exercises added,
+ * removed, reordered or renamed there show up here. Rules and progress for
+ * exercises that are still in the routine are kept.
+ */
+export async function refreshRoutines(userId: string, client = new HevyClient(userId)) {
+  const user = await getUser(userId);
+  if (!user || user.disconnected) return { updated: 0, removed: 0 };
+  const current = await getRules(userId);
+  const ids = Object.keys(current.routines);
+  if (!ids.length) return { updated: 0, removed: 0 };
+  const live = new Map((await client.listRoutines()).map((r) => [r.id, r]));
+  const built: RoutineRules[] = [];
+  const gone = new Set<string>();
+  for (const id of ids) {
+    let r = live.get(id);
+    if (!r) {
+      // Missing from the list: only forget it if Hevy confirms it's deleted.
+      try {
+        r = await client.getRoutine(id);
+      } catch (e) {
+        if ((e as { status?: number }).status === 404) gone.add(id);
+        continue;
+      }
+    }
+    if (r) built.push(await buildRoutineRules(client, r, current.routines[id], user.units));
+  }
+  let removed = 0;
+  await updateRules(userId, (rec) => {
+    for (const id of Object.keys(rec.routines)) {
+      if (gone.has(id)) {
+        delete rec.routines[id];
+        removed++;
+      }
+    }
+    for (const b of built) {
+      const latest = rec.routines[b.routineId];
+      // Keep any state a workout wrote while we were reading Hevy.
+      for (const [k, e] of Object.entries(b.exercises)) {
+        const l = latest && Object.values(latest.exercises).find((x) => x.templateId === e.templateId && x.index === e.index);
+        if (l) b.exercises[k] = { ...e, rule: l.rule, state: l.state };
+      }
+      rec.routines[b.routineId] = { ...b, enabled: latest?.enabled ?? b.enabled };
+    }
+  });
+  const latestUser = await getUser(userId);
+  if (latestUser) await saveUser({ ...latestUser, routinesRefreshedAt: new Date().toISOString() });
+  return { updated: built.length, removed };
+}
+
 export async function syncUser(userId: string, client = new HevyClient(userId)) {
   const user = await getUser(userId);
   if (!user || user.disconnected) return { processed: 0 };
+  await refreshRoutines(userId, client).catch((e) => console.error("refreshRoutines", e));
   const since = user.lastSyncAt ?? user.connectedAt;
   const startedAt = new Date().toISOString();
   const events = await client.workoutEventsSince(since);

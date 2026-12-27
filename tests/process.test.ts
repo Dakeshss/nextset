@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { HevyClient } from "../lib/hevy";
-import { approveChange, buildRoutineRules, processWorkout, syncUser, undoChange } from "../lib/process";
+import { approveChange, buildRoutineRules, processWorkout, refreshRoutines, syncUser, undoChange } from "../lib/process";
 import { getRules, listChanges, MemoryKV, saveUser, setKV, updateRules, type UserRecord } from "../lib/store";
 import type { ExerciseTemplate, Routine, Workout } from "../lib/types";
 
@@ -20,7 +20,9 @@ class FakeHevy {
     return structuredClone(w);
   }
   async getRoutine(id: string) {
-    return structuredClone(this.routines.get(id)!);
+    const r = this.routines.get(id);
+    if (!r) throw Object.assign(new Error("404"), { status: 404 });
+    return structuredClone(r);
   }
   async putRoutine(id: string, body: any) {
     this.puts.push({ id, body });
@@ -180,5 +182,34 @@ describe("syncUser", () => {
     hevy.events = [{ type: "updated", workout: fresh }, { type: "updated", workout: old }];
     expect((await syncUser("U1", client())).processed).toBe(1);
     expect(hevy.puts).toHaveLength(1);
+  });
+});
+
+describe("refreshRoutines", () => {
+  it("picks up exercises added, removed and moved in Hevy, keeping rules and progress", async () => {
+    await manage();
+    await updateRules("U1", (r) => {
+      const k = Object.keys(r.routines.R1.exercises).find((x) => x.endsWith(":SQUAT"))!;
+      r.routines.R1.exercises[k].state = { fails: 1 };
+      r.routines.R1.exercises[k].rule.increment = 10;
+    });
+    hevy.templates.ROW = { id: "ROW", title: "Bent Over Row (Barbell)", type: "weight_reps", equipment: "barbell", primary_muscle_group: "upper_back" };
+    const old = routine();
+    // Squat moves to the top, plank removed, row added, bench stays second.
+    hevy.routines.set("R1", { ...old, exercises: [{ ...old.exercises[1], index: 0 }, { ...old.exercises[0], index: 1 }, { index: 2, title: "Bent Over Row (Barbell)", exercise_template_id: "ROW", superset_id: null, rest_seconds: 120, notes: null, sets: [{ type: "normal", weight_kg: 50, reps: 8 }] }] });
+    hevy.routines.set("GONE", { id: "GONE", title: "x", exercises: [] });
+    await refreshRoutines("U1", client());
+    const ex = Object.values((await getRules("U1")).routines.R1.exercises).sort((a, b) => a.index - b.index);
+    expect(ex.map((e) => e.templateId)).toEqual(["SQUAT", "BENCH", "ROW"]);
+    expect(ex[0].state).toEqual({ fails: 1 });
+    expect(ex[0].rule.increment).toBe(10);
+    expect(ex[2].rule.kind).toBe("linear");
+    expect((await getRules("U1")).routines.GONE).toBeUndefined();
+  });
+  it("drops a routine deleted in Hevy", async () => {
+    await manage();
+    hevy.routines.clear();
+    expect((await refreshRoutines("U1", client())).removed).toBe(1);
+    expect((await getRules("U1")).routines.R1).toBeUndefined();
   });
 });
