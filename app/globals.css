@@ -34,7 +34,7 @@ nav.links { display: flex; gap: 18px; font-size: 0.95rem; }
 nav.links a { color: var(--muted); }
 main { padding: 32px 0 80px; }
 footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 0.85rem; padding: 24px 0 40px; }
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); padding: 10px 16px; border-radius: 10px; font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; }
+.btn { white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); padding: 10px 16px; border-radius: 10px; font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; }
 .btn:hover { border-color: #3a414c; text-decoration: none; }
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .btn.primary:hover { filter: brightness(1.05); }
@@ -68,7 +68,7 @@ footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 0.85
 .notice.ok { border-color: rgba(200, 245, 96, 0.4); }
 .notice.err { border-color: rgba(255, 122, 122, 0.45); color: #ffd0d0; }
 label { display: block; font-size: 0.875rem; color: var(--muted); margin-bottom: 4px; }
-input[type="number"], select { background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 8px 10px; font: inherit; width: 100%; }
+input[type="number"], .fields-one input, select { background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 8px 10px; font: inherit; width: 100%; }
 input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width: 18px; height: 18px; }
 .check { display: flex; gap: 10px; align-items: center; color: var(--text); font-size: 1rem; margin: 0; cursor: pointer; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-top: 10px; }

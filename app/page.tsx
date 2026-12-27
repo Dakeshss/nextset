@@ -113,12 +113,12 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
       </section>
 
       <section>
-        <h2>NextSet vs a suggestion app</h2>
+        <h2>A suggestion vs a finished routine</h2>
         <table className="rules">
           <thead>
             <tr>
               <th></th>
-              <th>Suggests a target</th>
+              <th>App that only suggests</th>
               <th>NextSet</th>
             </tr>
           </thead>
@@ -134,19 +134,14 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
               <td>Nothing</td>
             </tr>
             <tr>
-              <td><b>Your own program</b></td>
-              <td className="muted">One rule for everything</td>
-              <td>Pick from six per exercise</td>
+              <td><b>Warm-ups, deloads, left and right</b></td>
+              <td className="muted">You type them into Hevy</td>
+              <td>Already typed in</td>
             </tr>
             <tr>
-              <td><b>How fast</b></td>
-              <td className="muted">When you next open it, or once a day</td>
-              <td>Within seconds of saving in Hevy</td>
-            </tr>
-            <tr>
-              <td><b>Single-arm and single-leg work</b></td>
-              <td className="muted">Not tracked</td>
-              <td>Left and right progressed separately</td>
+              <td><b>If you disagree</b></td>
+              <td className="muted">Ignore the advice</td>
+              <td>Undo in one tap, or approve changes first</td>
             </tr>
           </tbody>
         </table>

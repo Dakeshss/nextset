@@ -4,7 +4,7 @@ export default function Privacy() {
   return (
     <div className="narrow">
       <h1 style={{ fontSize: "2rem" }}>Privacy</h1>
-      <p className="muted">Last updated 21 December 2026.</p>
+      <p className="muted">Last updated 28 December 2026.</p>
       <h3>What NextSet can access</h3>
       <p>
         When you connect, Hevy shows the permissions NextSet asks for: reading workouts and exercise history, reading and editing routines, and reading exercise details (name, equipment, muscle group). Hevy also shares your username and profile picture with every app.
@@ -13,7 +13,7 @@ export default function Privacy() {
       <ul>
         <li>Your Hevy user ID, username and profile picture link.</li>
         <li>The access tokens for your Hevy connection, encrypted with AES-256-GCM.</li>
-        <li>Your settings: units, which routines are managed, and each exercise&apos;s rule.</li>
+        <li>Your settings: units, which routines are managed, each exercise&apos;s rule, and the weights you enter or log for each exercise (so NextSet knows what your equipment can load).</li>
         <li>A history of NextSet&apos;s own changes, and a copy of each routine just before it was changed, so changes can be undone.</li>
         <li>Basic exercise details (name, equipment, muscle group) to pick sensible weight increments.</li>
       </ul>

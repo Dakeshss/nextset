@@ -7,7 +7,7 @@ import { autoSides, resolveSide, SIDE_LABEL } from "@/lib/sides";
 import { RULE_LABELS } from "@/lib/rules/guess";
 import { toUnit } from "@/lib/units";
 import { requireUser } from "@/lib/session";
-import { getRules, listChanges } from "@/lib/store";
+import { getRules } from "@/lib/store";
 import type { RuleKind } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -26,13 +26,7 @@ export default async function RoutineRulesPage({ params, searchParams }: { param
   const u = user.units;
   // Preview only on request: it reads the latest workout from Hevy.
   let preview: Awaited<ReturnType<typeof previewRoutine>> | "failed" = null;
-  let alreadyDone: string | null = null;
-  if (sp.preview) {
-    preview = await previewRoutine(user.userId, id).catch((e) => (console.error("preview", e), "failed" as const));
-    if (preview && preview !== "failed" && preview.workout) {
-      alreadyDone = (await listChanges(user.userId, 60)).find((c) => c.workoutId === (preview as { workout: { id: string } }).workout.id)?.createdAt ?? null;
-    }
-  }
+  if (sp.preview) preview = await previewRoutine(user.userId, id).catch((e) => (console.error("preview", e), "failed" as const));
 
   return (
     <div className="narrow stack">
@@ -65,7 +59,13 @@ export default async function RoutineRulesPage({ params, searchParams }: { param
               <>
                 <div className="muted small" style={{ marginBottom: 8 }}>
                   From &quot;{preview.workout.title}&quot;.{" "}
-                  {alreadyDone ? "NextSet already processed this workout, so these are the rules as they stand now applied to it again: the dashboard has what was actually written." : "If it were processed now:"}
+                  {preview.written === "pending"
+                    ? "NextSet already processed this workout. The changes are waiting for your OK on the dashboard:"
+                    : preview.written === "nochange"
+                      ? "NextSet already processed this workout. No weights changed:"
+                      : preview.written
+                        ? "NextSet already processed this workout. This is what it wrote:"
+                        : "If it were processed now:"}
                 </div>
                 {preview.items.map((it) => (
                   <div key={`${it.index}:${it.templateId}`} className="preview-item">
@@ -160,7 +160,7 @@ export default async function RoutineRulesPage({ params, searchParams }: { param
               </div>
             </div>
             {er.rule.kind !== "hold" && (
-              <div className="f-stack" style={{ marginTop: 12 }}>
+              <div className="fields-one" style={{ marginTop: 12 }}>
                 <label htmlFor={`${k}__stack`}>Weights this machine can load ({u}, optional)</label>
                 <input id={`${k}__stack`} name={`${k}__stack`} inputMode="decimal" placeholder="e.g. 45, 52, 59, 66" defaultValue={(er.stack ?? []).map((kg) => Number(toUnit(kg, user.units).toFixed(2))).join(", ")} />
                 {er.seenKg?.length ? (

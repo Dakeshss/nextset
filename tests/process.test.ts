@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HevyClient } from "../lib/hevy";
-import { approveChange, buildRoutineRules, processWorkout, redoChange, refreshRoutines, setRoutineStatus, syncUser, undoChange } from "../lib/process";
+import { approveChange, buildRoutineRules, previewRoutine, processWorkout, redoChange, refreshRoutines, setRoutineStatus, syncUser, undoChange } from "../lib/process";
 import { getRules, listChanges, MemoryKV, saveUser, setKV, updateRules, type UserRecord } from "../lib/store";
 import type { ExerciseTemplate, Routine, Workout } from "../lib/types";
 
@@ -43,6 +43,9 @@ class FakeHevy {
   }
   async getTemplate(id: string) {
     return this.templates[id];
+  }
+  async lastWorkoutFor(id: string) {
+    return structuredClone([...this.workouts.values()].reverse().find((w) => w.routine_id === id) ?? null);
   }
   async exerciseHistory() {
     return [];
@@ -448,5 +451,26 @@ describe("equipment learning", () => {
     expect(hevy.routines.get("R1")!.exercises[0].sets[1].weight_kg).toBe(67); // next pin, not 62.5
     const squat = Object.values((await getRules("U1")).routines.R1.exercises).find((e) => e.templateId === "SQUAT")!;
     expect(squat.seenKg).toEqual([100]);
+  });
+});
+
+describe("preview", () => {
+  it("shows the next session without writing, then what was really written", async () => {
+    await manage();
+    hevy.workouts.set("W1", workout("W1", [12, 12, 12], [5, 5, 5, 5, 4]));
+    const rulesBefore = JSON.stringify(await getRules("U1"));
+    const p = (await previewRoutine("U1", "R1", client()))!;
+    expect(p.written).toBeNull();
+    const bench = p.items.find((i) => i.templateId === "BENCH")!;
+    expect(bench.after.filter((s) => s.type === "normal").map((s) => s.weight_kg)).toEqual([62.5, 62.5, 62.5]);
+    expect(hevy.puts).toHaveLength(0);
+    expect(JSON.stringify(await getRules("U1"))).toBe(rulesBefore);
+
+    await processWorkout("U1", "W1", client());
+    const after = (await previewRoutine("U1", "R1", client()))!;
+    expect(after.written).toBe("applied");
+    expect(after.items.find((i) => i.templateId === "BENCH")!.changed).toBe(true);
+    // The miss is reported as it was counted, not once more.
+    expect(after.items.find((i) => i.templateId === "SQUAT")!.reason).toMatch(/miss 1 of 3/);
   });
 });

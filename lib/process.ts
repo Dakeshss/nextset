@@ -183,10 +183,15 @@ export async function previewRoutine(userId: string, routineId: string, client =
   const managed = rules.routines[routineId];
   if (!user || !managed) return null;
   const workout = await client.lastWorkoutFor(routineId);
-  if (!workout) return { workout: null, items: [] as ChangeItem[] };
+  if (!workout) return { workout: null, items: [] as ChangeItem[], written: null };
+  // Already handled: show what was really written. Running the rules on it again would count the session twice.
+  const prior = (await listChanges(userId, 60)).find((c) => c.workoutId === workout.id);
+  if (prior && (prior.status === "applied" || prior.status === "applying" || prior.status === "nochange" || prior.status === "pending")) {
+    return { workout, items: prior.items, written: prior.status };
+  }
   const routine = await client.getRoutine(routineId);
   const filled = await buildRoutineRules(client, routine, managed, user.units);
-  return { workout, items: await computeItems(client, routine, workout, filled, user.units, false) };
+  return { workout, items: await computeItems(client, routine, workout, filled, user.units, false), written: null };
 }
 
 /** Claim a workout. A claim left behind by a run that died over 3 minutes ago can be taken over. */
