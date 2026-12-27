@@ -6,17 +6,17 @@ Pick a rule per exercise on its Rules page. Weights round to what you can actual
 
 ## Double progression
 
-**Best for:** machines, cables, dumbbells, accessories. **How it works:** stay at the same weight until *every* set reaches the top of the rep range, then add weight and start again at the bottom. Two sessions in a row below the range means a 10% deload. Example: Lat Pulldown, 3 sets, 6-10 reps, +2.5 kg.
+**Best for:** machines, cables, dumbbells, accessories. **How it works:** stay at the same weight until *every* set reaches the top of the rep range, then add weight and start again at the bottom. Two sessions in a row below the range means a 10% deload. Example: Lat Pulldown, 3 sets, the standard 8-12 reps, +2.5 kg.
 
 | # | Routine said | You did | NextSet's note in Hevy | Next session |
 |---|---|---|---|---|
-| 1 | 3 × 6-10 @ 70 kg | 8, 7, 6 | Did 8, 7, 6 at 70 kg (range 6-10). Keep 70 kg until every set reaches 10. | 3 × 6-10 @ 70 kg |
-| 2 | 3 × 6-10 @ 70 kg | 9, 8, 7 | Did 9, 8, 7 at 70 kg (range 6-10). Keep 70 kg until every set reaches 10. | 3 × 6-10 @ 70 kg |
-| 3 | 3 × 6-10 @ 70 kg | 10, 10, 9 | Did 10, 10, 9 at 70 kg (range 6-10). Keep 70 kg until every set reaches 10. | 3 × 6-10 @ 70 kg |
-| 4 | 3 × 6-10 @ 70 kg | 10, 10, 10 | Did 10, 10, 10 at 70 kg (range 6-10). Top of the range on every set. Next: 72.5 kg, aim for 6-10 reps. | 3 × 6-10 @ 72.5 kg |
-| 5 | 3 × 6-10 @ 72.5 kg | 7, 6, 6 | Did 7, 6, 6 at 72.5 kg (range 6-10). Keep 72.5 kg until every set reaches 10. | 3 × 6-10 @ 72.5 kg |
-| 6 | 3 × 6-10 @ 72.5 kg | 5, 5, 4 | Did 5, 5, 4 at 72.5 kg (range 6-10). Below 6 reps. Holding 72.5 kg (miss 1 of 2). | 3 × 6-10 @ 72.5 kg |
-| 7 | 3 × 6-10 @ 72.5 kg | 5, 4, 4 | Did 5, 4, 4 at 72.5 kg (range 6-10). Below 6 reps. Missed 2 sessions in a row, so deload 10% to 65 kg. | 3 × 6-10 @ 65 kg |
+| 1 | 3 × 8-12 @ 70 kg | 10, 9, 8 | Did 10, 9, 8 at 70 kg (range 8-12). Keep 70 kg until every set reaches 12. | 3 × 8-12 @ 70 kg |
+| 2 | 3 × 8-12 @ 70 kg | 11, 10, 9 | Did 11, 10, 9 at 70 kg (range 8-12). Keep 70 kg until every set reaches 12. | 3 × 8-12 @ 70 kg |
+| 3 | 3 × 8-12 @ 70 kg | 12, 12, 11 | Did 12, 12, 11 at 70 kg (range 8-12). Keep 70 kg until every set reaches 12. | 3 × 8-12 @ 70 kg |
+| 4 | 3 × 8-12 @ 70 kg | 12, 12, 12 | Did 12, 12, 12 at 70 kg (range 8-12). Top of the range on every set. Next: 72.5 kg, aim for 8-12 reps. | 3 × 8-12 @ 72.5 kg |
+| 5 | 3 × 8-12 @ 72.5 kg | 9, 8, 8 | Did 9, 8, 8 at 72.5 kg (range 8-12). Keep 72.5 kg until every set reaches 12. | 3 × 8-12 @ 72.5 kg |
+| 6 | 3 × 8-12 @ 72.5 kg | 7, 7, 6 | Did 7, 7, 6 at 72.5 kg (range 8-12). Below 8 reps. Holding 72.5 kg (miss 1 of 2). | 3 × 8-12 @ 72.5 kg |
+| 7 | 3 × 8-12 @ 72.5 kg | 7, 6, 6 | Did 7, 6, 6 at 72.5 kg (range 8-12). Below 8 reps. Missed 2 sessions in a row, so deload 10% to 65 kg. | 3 × 8-12 @ 65 kg |
 
 ## Linear
 

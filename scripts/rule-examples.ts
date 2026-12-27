@@ -58,10 +58,10 @@ Pick a rule per exercise on its Rules page. Weights round to what you can actual
 
 parts.push(run(
   "Double progression",
-  "**Best for:** machines, cables, dumbbells, accessories. **How it works:** stay at the same weight until *every* set reaches the top of the rep range, then add weight and start again at the bottom. Two sessions in a row below the range means a 10% deload. Example: Lat Pulldown, 3 sets, 6-10 reps, +2.5 kg.",
-  { kind: "double", increment: 2.5, roundStep: 2.5, repMin: 6, repMax: 10 },
-  ex(sets(3, 70, null, [6, 10])),
-  [{ reps: [8, 7, 6] }, { reps: [9, 8, 7] }, { reps: [10, 10, 9] }, { reps: [10, 10, 10] }, { reps: [7, 6, 6] }, { reps: [5, 5, 4] }, { reps: [5, 4, 4] }],
+  "**Best for:** machines, cables, dumbbells, accessories. **How it works:** stay at the same weight until *every* set reaches the top of the rep range, then add weight and start again at the bottom. Two sessions in a row below the range means a 10% deload. Example: Lat Pulldown, 3 sets, the standard 8-12 reps, +2.5 kg.",
+  { kind: "double", increment: 2.5, roundStep: 2.5, repMin: 8, repMax: 12 },
+  ex(sets(3, 70, null, [8, 12])),
+  [{ reps: [10, 9, 8] }, { reps: [11, 10, 9] }, { reps: [12, 12, 11] }, { reps: [12, 12, 12] }, { reps: [9, 8, 8] }, { reps: [7, 7, 6] }, { reps: [7, 6, 6] }],
 ));
 
 parts.push(run(

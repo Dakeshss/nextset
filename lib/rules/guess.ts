@@ -31,13 +31,12 @@ export const RULE_LABELS: Record<RuleConfig["kind"], string> = {
   hold: "Hold (no changes)",
 };
 
-/** Default double-progression range from a fixed rep target: 8 reps becomes 6-10. */
+/** NextSet's standard double-progression range is 8-12; an exercise's own range is kept. */
+export const STANDARD_RANGE = { repMin: 8, repMax: 12 } as const;
+
 export function doubleRangeFor(rule: RuleConfig): { repMin: number; repMax: number } {
-  if (rule.repMin != null && rule.repMax != null) return { repMin: rule.repMin, repMax: rule.repMax };
-  if (rule.targetReps == null) return { repMin: 8, repMax: 12 };
-  const t = rule.targetReps;
-  const repMin = Math.max(3, t - 2);
-  return { repMin, repMax: repMin + 4 };
+  if (rule.repMin != null && rule.repMax != null && rule.kind === "double") return { repMin: rule.repMin, repMax: rule.repMax };
+  return { ...STANDARD_RANGE };
 }
 
 

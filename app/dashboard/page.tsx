@@ -233,7 +233,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <form action={useDoubleProgression} className="card row">
           <div className="small">
             <b>Double progression for all weighted lifts</b>
-            <div className="muted">Same weight until every set reaches the top of its rep range, then add weight. A fixed target of 8 reps becomes 6-10. Bodyweight holds stay as they are.</div>
+            <div className="muted">Same weight until every set reaches 12 reps, then add weight. Every weighted lift gets the standard 8-12 range (change any on its Rules page). Bodyweight holds stay as they are.</div>
           </div>
           <button className="btn small">Switch all</button>
         </form>
