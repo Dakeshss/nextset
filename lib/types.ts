@@ -114,6 +114,10 @@ export interface RuleConfig {
   failLimit?: number;
   /** GZCLP tier. */
   tier?: "T1" | "T2";
+  /** Weights this machine or rack can actually load, in kg (set by the lifter). */
+  stackKg?: number[];
+  /** Weights the lifter has logged on this exercise, in kg (learned). Filled in at run time. */
+  seenKg?: number[];
   /** Change waits for approval in the feed. */
   askFirst?: boolean;
 }
@@ -122,6 +126,9 @@ export interface RuleState {
   fails?: number;
   /** GZCLP stage index. */
   stage?: number;
+  /** Last normal session: working weight and total reps, to spot an off day. */
+  lastKg?: number;
+  lastReps?: number;
 }
 
 export interface ProgressResult {

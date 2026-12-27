@@ -1,7 +1,8 @@
 import Link from "next/link";
 import LocalTime from "@/app/components/LocalTime";
 import { approve, deleteEverything, refreshNow, reject, saveSettings, signOut, signOutEverywhere, syncNow, toggleRoutine, undo, redo, useDoubleProgression } from "@/app/actions";
-import { refreshRoutines } from "@/lib/process";
+import { after } from "next/server";
+import { refreshRoutines, syncUser } from "@/lib/process";
 import { summarizeSets } from "@/lib/format";
 import { canUndo } from "@/lib/process";
 import { RULE_LABELS } from "@/lib/rules/guess";
@@ -97,6 +98,13 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const user = await requireUser();
   // Pick up edits made to routines in Hevy on every visit (30 s guard against double loads).
   const refreshed = sp.refreshed ? null : await refreshRoutines(user.userId, undefined, 30_000, user).catch((e) => (console.error("refreshRoutines", e), null));
+  // If Hevy's webhook didn't reach us, opening NextSet still picks up the workout: check for missed
+  // ones (at most every 2 minutes), wait up to 4 s so the result shows now, and let the rest finish after.
+  if (user.setupDone && !user.disconnected && (!user.lastSyncAt || Date.now() - Date.parse(user.lastSyncAt) > Number(process.env.NEXTSET_SYNC_EVERY_MS ?? 120_000))) {
+    const job = syncUser(user.userId).catch((e) => (console.error("dashboard sync", e), null));
+    after(() => job);
+    await Promise.race([job, new Promise((r) => setTimeout(r, 4_000))]);
+  }
   const fresh = { ...user, otherRoutines: refreshed?.otherRoutines ?? user.otherRoutines };
   const [rules, changes] = await Promise.all([getRules(user.userId), listChanges(user.userId, 40)]);
   const routines = Object.values(rules.routines).sort((a, b) => a.title.localeCompare(b.title));

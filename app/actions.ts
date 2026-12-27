@@ -60,6 +60,7 @@ export async function saveRoutineRules(form: FormData) {
     if (!rr) return;
     wasOn = rr.enabled;
     rr.enabled = form.get("enabled") === "on";
+    rr.warmupsFollow = form.get("warmupsFollow") === "on";
     for (const [k, er] of Object.entries(rr.exercises)) {
       const p = (f: string) => form.get(`${k}__${f}`);
       const kind = String(p("kind")) as RuleKind;
@@ -79,6 +80,15 @@ export async function saveRoutineRules(form: FormData) {
       const side = String(p("side") ?? "auto");
       er.side = side === "left" || side === "right" || side === "none" ? side : undefined;
       if (p("keepEvenShown")) er.keepEven = p("keepEven") === "on";
+      // "45, 52, 59" in the user's units -> kg. Blank clears it.
+      const stackText = String(p("stack") ?? "").trim();
+      const perKg = user.units === "lb" ? 0.45359237 : 1;
+      const stack = stackText
+        .split(/[\s,;]+/)
+        .map(Number)
+        .filter((n) => Number.isFinite(n) && n > 0 && n < 1000)
+        .map((n) => Math.round(n * perKg * 1000) / 1000);
+      er.stack = stack.length ? [...new Set(stack)].sort((a, b) => a - b).slice(0, 60) : undefined;
       const kindChanged = kind !== er.rule.kind;
       er.rule = sanitizeRule(rule, er.rule, user.units);
       if (kindChanged) er.state = {};

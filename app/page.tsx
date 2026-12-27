@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { currentUserId } from "@/lib/session";
+import TrySimulator from "./components/TrySimulator";
 
 export const dynamic = "force-dynamic";
 
@@ -36,11 +37,16 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
 
       <div className="hero hero-grid">
         <div>
-          <div className="eyebrow">For Hevy users with their own program</div>
-          <h1>Your routine, always one session ahead.</h1>
+          <div className="eyebrow">Progressive overload for Hevy, done for you</div>
+          <h1>Never work out what to lift next.</h1>
           <p className="lead">
-            Save a workout in Hevy. NextSet writes your next weights and reps into that routine within seconds, using the progression rule you pick for each exercise. Every change explains itself, and you can undo anything in one tap.
+            Save a workout in Hevy and NextSet writes your next weights and reps straight into that routine. No second app to open at the gym: the target is already in Hevy, with a note saying why.
           </p>
+          <ul className="ticks">
+            <li>Six progression rules, picked per exercise</li>
+            <li>Tracks left and right separately, which Hevy can&apos;t</li>
+            <li>Every change explained, undo in one tap</li>
+          </ul>
           <div className="cta-row">
             {signedIn ? (
               <Link className="btn primary big" href="/dashboard">
@@ -51,48 +57,100 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
                 Connect Hevy
               </a>
             )}
-            <Link className="btn big" href="/demo">
-              See an example
-            </Link>
+            <a className="btn big" href="#try">
+              Try it now
+            </a>
           </div>
           <div className="muted small" style={{ marginTop: 10 }}>
-            Free · No Hevy Pro needed · About 60 seconds to set up
+            Free · No Hevy Pro needed · About 60 seconds to set up · <Link href="/demo">See 6 weeks of progress</Link>
           </div>
         </div>
-        <div className="phone" aria-label="Example of an updated Hevy routine">
-          <div className="muted small">Push A · after Monday&apos;s session</div>
-          <div className="ex" style={{ marginTop: 6 }}>
-            Bench Press (Barbell)
-          </div>
-          <table>
-            <thead>
-              <tr>
-                <th>Set</th>
-                <th>kg</th>
-                <th>Reps</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>W</td>
-                <td>40</td>
-                <td>8</td>
-              </tr>
-              {[1, 2, 3].map((n) => (
-                <tr key={n}>
-                  <td>{n}</td>
-                  <td>
-                    <span style={{ color: "var(--muted)", textDecoration: "line-through", marginRight: 6 }}>60</span>
-                    <b style={{ color: "var(--accent)" }}>62.5</b>
-                  </td>
-                  <td>8-12</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="note">NextSet: Did 12, 12, 12 at 60 kg (range 8-12). Top of the range on every set. Next: 62.5 kg for 8+ reps.</div>
+        <div id="try">
+          <TrySimulator />
         </div>
       </div>
+
+      <section>
+        <h2>What makes it different</h2>
+        <div className="features">
+          <div className="card">
+            <b>Writes into Hevy</b>
+            <p className="muted small">Your next session is already set when you open the routine. Apps that only suggest a target still leave you copying numbers across.</p>
+          </div>
+          <div className="card">
+            <b>Left and right, separately</b>
+            <p className="muted small">Add a single-arm exercise twice and NextSet treats it as a pair: each side progresses on its own reps, kept at the same weight, with the gap shown.</p>
+          </div>
+          <div className="card">
+            <b>Acknowledges every session</b>
+            <p className="muted small">Each exercise you log gets a note with an aim for every set: weight up, or &quot;keep 53 kg and aim for 12, 9, 9 next time&quot;.</p>
+          </div>
+          <div className="card">
+            <b>Safe by design</b>
+            <p className="muted small">Preview before anything is written, undo any change, approve changes first if you prefer. A rough day counts as an off day, not a miss, and a guard refuses any jump that looks like a typo.</p>
+          </div>
+          <div className="card">
+            <b>Warm-ups keep up</b>
+            <p className="muted small">When your working weight changes, your warm-up sets scale with it, rounded to your plates. Your warm-up ladder keeps its shape.</p>
+          </div>
+          <div className="card">
+            <b>See where you hit it</b>
+            <p className="muted small">The Progress page shows every session as hit, held or deload, with your target weight and estimated 1RM over time.</p>
+          </div>
+          <div className="card">
+            <b>A green light in Hevy</b>
+            <p className="muted small">Managed routines show 🟢 in your Hevy routine list, 🟡 when a change waits for your OK.</p>
+          </div>
+          <div className="card">
+            <b>Weights your gym really has</b>
+            <p className="muted small">Enter a machine&apos;s pin weights and NextSet moves to the next real one (52 → 59 kg). It also learns the weights you log, so odd dumbbells come out right.</p>
+          </div>
+          <div className="card">
+            <b>Never misses a session</b>
+            <p className="muted small">Hevy tells NextSet the moment you save. If that ever fails, opening NextSet or the hourly check picks the workout up.</p>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>NextSet vs a suggestion app</h2>
+        <table className="rules">
+          <thead>
+            <tr>
+              <th></th>
+              <th>Suggests a target</th>
+              <th>NextSet</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><b>Where the target lives</b></td>
+              <td className="muted">In another app or site</td>
+              <td>In your Hevy routine</td>
+            </tr>
+            <tr>
+              <td><b>What you do after a workout</b></td>
+              <td className="muted">Open it, read the advice, update Hevy yourself</td>
+              <td>Nothing</td>
+            </tr>
+            <tr>
+              <td><b>Your own program</b></td>
+              <td className="muted">One rule for everything</td>
+              <td>Pick from six per exercise</td>
+            </tr>
+            <tr>
+              <td><b>How fast</b></td>
+              <td className="muted">When you next open it, or once a day</td>
+              <td>Within seconds of saving in Hevy</td>
+            </tr>
+            <tr>
+              <td><b>Single-arm and single-leg work</b></td>
+              <td className="muted">Not tracked</td>
+              <td>Left and right progressed separately</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
 
       <section>
         <h2>How it works</h2>
@@ -139,6 +197,24 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
         </p>
       </section>
 
+      <section id="test">
+        <h2>How to test NextSet</h2>
+        <ol className="steps">
+          <li>
+            <b>No account needed:</b> <span className="muted">use the simulator above, then open <Link href="/demo">the example Progress page</Link> (six weeks of training run through the real engine).</span>
+          </li>
+          <li>
+            <b>With your Hevy account:</b> <span className="muted">press Connect Hevy, tick a routine, and save a workout started from it. Open the routine in Hevy again: the weights and a &quot;NextSet:&quot; note are already there, and the dashboard shows the change with Undo.</span>
+          </li>
+          <li>
+            <b>Try a left/right pair:</b> <span className="muted">add the same exercise twice to a routine (first = left, second = right) and log different reps on each.</span>
+          </li>
+          <li>
+            <b>Something not working?</b> <span className="muted">The dashboard&apos;s Sync now picks up any workout Hevy didn&apos;t send. Source code and tests: <a href="https://github.com/Dakeshss/nextset">github.com/Dakeshss/nextset</a>.</span>
+          </li>
+        </ol>
+      </section>
+
       <section>
         <h2>Questions</h2>
         <details>
@@ -147,7 +223,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
         </details>
         <details>
           <summary>Will it mess up my routines?</summary>
-          <p className="muted">It only changes weights and reps of working sets, plus one &quot;NextSet:&quot; line in the exercise note. Warm-ups, supersets, rest times and your own notes stay as they are. Every change is saved first so you can undo it.</p>
+          <p className="muted">It only changes the weights and reps of working sets (and warm-up weights in step, unless you switch that off), adds one &quot;NextSet:&quot; note per exercise and a 🟢 to the routine name. Supersets, rest times, folders and your own notes stay as they are. Every change is saved first so you can undo it.</p>
         </details>
         <details>
           <summary>How is this different from Hevy Trainer?</summary>

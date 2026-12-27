@@ -5,14 +5,22 @@ import { progress } from "./rules/engine";
 import { guessRule } from "./rules/guess";
 import { isStalled } from "./rules/stall";
 import { autoSides, evenOutSides, resolveSide, SIDE_LABEL } from "./sides";
+import { scaleWarmups } from "./warmups";
 import { getChange, getKV, getRules, getUser, getVersion, keys, listChanges, patchUser, saveChange, saveVersion, updateRules, type ChangeItem, type ChangeRecord, type ExerciseRule, type RoutineRules, type UserRecord } from "./store";
-import type { RoutineSet, Routine } from "./types";
+import type { RoutineSet, Routine, Workout } from "./types";
 import { fmt } from "./units";
 
 export const exerciseKey = (index: number, templateId: string) => `${index}:${templateId}`;
 
+// Sortable and strictly increasing within a server: two changes in the same
+// millisecond still sort in the order they were made.
+let lastMs = 0;
+let seq = 0;
 function newChangeId() {
-  return `${new Date().toISOString().replace(/[:.]/g, "-")}_${randomId(4)}`;
+  const now = Date.now();
+  seq = now === lastMs ? seq + 1 : 0;
+  lastMs = now;
+  return `${new Date(now).toISOString().replace(/[:.]/g, "-")}_${String(seq).padStart(3, "0")}${randomId(4)}`;
 }
 
 /** Build rules for every exercise in a routine, keeping any the user already set. */
@@ -33,7 +41,7 @@ export async function buildRoutineRules(client: HevyClient, routine: Routine, ex
     const template = await client.getTemplate(ex.exercise_template_id);
     exercises[k] = { title: ex.title ?? template?.title ?? "Exercise", templateId: ex.exercise_template_id, index, rule: guessRule(ex, template, units), state: {} };
   }
-  return { routineId: routine.id, title: plainTitle(routine.title), enabled: existing?.enabled ?? true, exercises };
+  return { routineId: routine.id, title: plainTitle(routine.title), enabled: existing?.enabled ?? true, exercises, ...(existing?.warmupsFollow !== undefined ? { warmupsFollow: existing.warmupsFollow } : {}) };
 }
 
 export type ProcessResult = { status: "duplicate" | "skipped" | "nochange" | "applied" | "pending"; changeId?: string; reason?: string };
@@ -73,32 +81,7 @@ export async function processWorkout(userId: string, workoutId: string, client =
     const routine = await client.getRoutine(routineId);
     const filled = await buildRoutineRules(client, routine, managed, user.units);
 
-    const items: ChangeItem[] = [];
-    const auto = autoSides(routine.exercises);
-    const stallChecks: Array<{ item: ChangeItem; templateId: string }> = [];
-    for (const { index, routineEx, done } of pairExercises(routine, workout)) {
-      const er = filled.exercises[exerciseKey(index, routineEx.exercise_template_id)];
-      if (!er) continue;
-      const r = progress(routineEx, done, er.rule, er.state, user.units);
-      const side = resolveSide(er, auto);
-      const item: ChangeItem = { side, index, templateId: er.templateId, title: er.title, ruleKind: er.rule.kind, changed: r.changed, before: routineEx.sets, after: r.sets, reason: r.reason, prevState: er.state, nextState: r.state, done: done.sets.filter((x) => !x.type || x.type === "normal" || x.type === "failure").filter((x) => x.reps != null).map((x) => ({ weight_kg: x.weight_kg ?? null, reps: x.reps ?? null, rpe: x.rpe ?? null })) };
-      guardJump(item, user.units);
-      const raised = item.changed && (item.after.find((s) => s.type !== "warmup")?.weight_kg ?? 0) > (routineEx.sets.find((s) => s.type !== "warmup")?.weight_kg ?? 0);
-      if (er.rule.kind !== "hold" && !raised && stallChecks.length < 4 && !stallChecks.some((x) => x.templateId === er.templateId)) stallChecks.push({ item, templateId: er.templateId });
-      items.push(item);
-    }
-    // Stall checks are independent Hevy calls: run them together.
-    await Promise.all(
-      stallChecks.map(async ({ item, templateId }) => {
-        try {
-          const st = isStalled(await client.exerciseHistory(templateId));
-          if (st.stalled && st.best) for (const it of items) if (it.templateId === templateId) it.stall = `No new best in 3 sessions (best estimated 1RM ${fmt(st.best, user.units)}). Consider a deload week or swapping the variation.`;
-        } catch {
-          /* history is optional */
-        }
-      }),
-    );
-    evenOutSides(items, (it) => filled.exercises[exerciseKey(it.index, it.templateId)]?.keepEven !== false, user.units);
+    const items = await computeItems(client, routine, workout, filled, user.units, true);
 
     const changedItems = items.filter((i) => i.changed);
     const noteFor = (i: ChangeItem) => (i.side && !i.heldForSide ? `(${SIDE_LABEL[i.side].toLowerCase()}) ${i.reason}` : i.reason);
@@ -146,6 +129,66 @@ export async function processWorkout(userId: string, workoutId: string, client =
   }
 }
 
+/**
+ * What one workout means for each exercise of its routine: the whole
+ * calculation (rules, left/right pairs, warm-ups, the jump guard, stall flags),
+ * with no writes. Used by processing and by the preview.
+ */
+async function computeItems(client: HevyClient, routine: Routine, workout: Workout, filled: RoutineRules, units: "kg" | "lb", withStalls: boolean): Promise<ChangeItem[]> {
+  const items: ChangeItem[] = [];
+  const auto = autoSides(routine.exercises);
+  const stallChecks: Array<{ item: ChangeItem; templateId: string }> = [];
+  for (const { index, routineEx, done } of pairExercises(routine, workout)) {
+    const er = filled.exercises[exerciseKey(index, routineEx.exercise_template_id)];
+    if (!er) continue;
+    const r = progress(routineEx, done, { ...er.rule, stackKg: er.stack, seenKg: er.seenKg }, er.state, units);
+    const side = resolveSide(er, auto);
+    const item: ChangeItem = { side, index, templateId: er.templateId, title: er.title, ruleKind: er.rule.kind, changed: r.changed, before: routineEx.sets, after: r.sets, reason: r.reason, prevState: er.state, nextState: r.state, done: done.sets.filter((x) => !x.type || x.type === "normal" || x.type === "failure").filter((x) => x.reps != null).map((x) => ({ weight_kg: x.weight_kg ?? null, reps: x.reps ?? null, rpe: x.rpe ?? null })) };
+    guardJump(item, units);
+    const raised = item.changed && (item.after.find((s) => s.type !== "warmup")?.weight_kg ?? 0) > (routineEx.sets.find((s) => s.type !== "warmup")?.weight_kg ?? 0);
+    if (er.rule.kind !== "hold" && !raised && withStalls && stallChecks.length < 4 && !stallChecks.some((x) => x.templateId === er.templateId)) stallChecks.push({ item, templateId: er.templateId });
+    items.push(item);
+  }
+  // Stall checks are independent Hevy calls: run them together.
+  await Promise.all(
+    stallChecks.map(async ({ item, templateId }) => {
+    try {
+      const st = isStalled(await client.exerciseHistory(templateId));
+      if (st.stalled && st.best) for (const it of items) if (it.templateId === templateId) it.stall = `No new best in 3 sessions (best estimated 1RM ${fmt(st.best, units)}). Consider a deload week or swapping the variation.`;
+    } catch {
+      /* history is optional */
+    }
+    }),
+  );
+  evenOutSides(items, (it) => filled.exercises[exerciseKey(it.index, it.templateId)]?.keepEven !== false, units);
+  // Warm-ups follow the final working weight (after any left/right hold).
+  if (filled.warmupsFollow !== false) {
+    for (const it of items) {
+    if (!it.changed) continue;
+    const step = filled.exercises[exerciseKey(it.index, it.templateId)]?.rule.roundStep ?? 2.5;
+    it.after = scaleWarmups(it.before, it.after, step, units);
+    }
+  }
+
+  return items;
+}
+
+/**
+ * What NextSet would write into a routine right now, from its last workout,
+ * without changing anything (the preview on the Rules page).
+ */
+export async function previewRoutine(userId: string, routineId: string, client = new HevyClient(userId)) {
+  const user = await getUser(userId);
+  const rules = await getRules(userId);
+  const managed = rules.routines[routineId];
+  if (!user || !managed) return null;
+  const workout = await client.lastWorkoutFor(routineId);
+  if (!workout) return { workout: null, items: [] as ChangeItem[] };
+  const routine = await client.getRoutine(routineId);
+  const filled = await buildRoutineRules(client, routine, managed, user.units);
+  return { workout, items: await computeItems(client, routine, workout, filled, user.units, false) };
+}
+
 /** Claim a workout. A claim left behind by a run that died over 3 minutes ago can be taken over. */
 async function claimWorkout(claimKey: string): Promise<"new" | "takeover" | null> {
   const kv = getKV();
@@ -191,7 +234,12 @@ async function saveRuleState(userId: string, routineId: string, filled: RoutineR
     for (const [k, v] of Object.entries(filled.exercises)) rr.exercises[k] ??= v;
     for (const it of items) {
       const k = exerciseKey(it.index, it.templateId);
-      if (rr.exercises[k]) rr.exercises[k].state = it.nextState;
+      const er = rr.exercises[k];
+      if (!er) continue;
+      er.state = it.nextState;
+      // Learn which weights this lifter can load on this exercise.
+      const logged = (it.done ?? []).map((d) => d.weight_kg ?? 0).filter((w) => w > 0);
+      if (logged.length) er.seenKg = [...new Set([...(er.seenKg ?? []), ...logged].map((w) => Math.round(w * 100) / 100))].sort((a, b) => a - b).slice(-80);
     }
   });
 }

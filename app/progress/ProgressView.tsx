@@ -27,7 +27,7 @@ function Sparkline({ ex, units }: { ex: ExerciseProgress; units: Units }) {
     <svg className="spark" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Target weight from ${fmt(ex.startKg, units)} to ${fmt(ex.currentKg, units)}`}>
       <path d={d} fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
       <circle cx={x(pts.length - 1)} cy={y(pts.at(-1)!)} r="3.5" fill="var(--accent)" />
-      <text x={left - 8} y={y(lo) + 3} fontSize="10" fill="var(--muted)" textAnchor="end">{`${Number(lo.toFixed(1))}`}</text>
+      {hi !== lo && <text x={left - 8} y={y(lo) + 3} fontSize="10" fill="var(--muted)" textAnchor="end">{`${Number(lo.toFixed(1))}`}</text>}
       <text x={left - 8} y={y(hi) + 3} fontSize="10" fill="var(--muted)" textAnchor="end">{`${Number(hi.toFixed(1))} ${units}`}</text>
       <line x1={left - 3} x2={left - 3} y1={pad} y2={H - pad} stroke="var(--line)" />
     </svg>
@@ -82,7 +82,7 @@ function ExerciseCard({ ex, units }: { ex: ExerciseProgress; units: Units }) {
       {ex.lastStall && <div className="stall">⚠ {ex.lastStall}</div>}
 
       <details className="sessions">
-        <summary className="small">All {ex.total} sessions</summary>
+        <summary className="small">{ex.total === 1 ? "1 session" : `All ${ex.total} sessions`}</summary>
         <table className="rules small">
           <thead>
             <tr>

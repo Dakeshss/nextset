@@ -18,6 +18,12 @@ Long-time Hevy users keep asking for the same thing: progression on *their own* 
 - **Six rules:** double progression, linear, RPE target, top set + back-offs, GZCLP (T1/T2), and hold. See [every rule worked through session by session](docs/rules.md), generated from the real engine. A "Switch all" button moves every weighted lift to double progression with the standard 8-12 range in one go.
 - **Real plates:** rounds to 2.5 kg or 5 lb on barbells, 2 kg dumbbells, and 5 kg jumps for lower-body barbell lifts. Everything is adjustable, in kg or lb.
 - **Green light in Hevy:** every routine NextSet manages gets a 🟢 at the end of its name in your Hevy routine list, so you can see it's on without leaving the app. It turns 🟡 when a change is waiting for your OK, and comes off when you turn NextSet off.
+- **Weights your gym really has:** enter a machine's pin weights and NextSet moves to the next real one (52 → 59 kg); it also learns the weights you log so odd dumbbells round right.
+- **Preview first:** each routine's Rules page shows what NextSet would write from your last workout, before anything changes.
+- **Off days aren't misses:** a session far below the last one at the same weight (under 70% of the reps) holds the target without counting toward a deload.
+- **A per-set aim:** notes say exactly what to try next, e.g. "keep 53 kg and aim for 12, 9, 9".
+- **Never misses a workout:** webhook first; if Hevy's call doesn't arrive, opening the dashboard (and an hourly check) picks it up.
+- **Warm-ups follow the work:** when the working weight changes, warm-up sets scale with it (40 kg at 60 kg work becomes 42.5 kg at 62.5 kg), rounded to your plates. One switch per routine.
 - **Acknowledges every session:** every logged exercise gets a `NextSet:` note after each workout, even when the weight holds ("Below 8 reps. Holding 53 kg (miss 1 of 2)").
 - **Explains itself:** each change adds a `NextSet:` note to the exercise (as a Hevy pinned note), such as *"Did 12, 12, 12 at 60 kg (range 8-12). Next: 62.5 kg."* Your own notes stay as they are.
 - **You're in control:** a feed shows before and after for every change. Undo puts back exactly what NextSet changed and keeps edits you made in Hevy since. With "ask me first", every change waits for your approval.
@@ -54,9 +60,9 @@ Long-time Hevy users keep asking for the same thing: progression on *their own* 
 - Next.js 15 (App Router, server actions) on Netlify
 - Netlify Blobs for storage (no database to set up). Tokens are encrypted with AES-256-GCM.
 - A scheduled Netlify Function (`netlify/functions/sync.mts`) runs hourly as a catch-up
-- 81 tests with Vitest: every rule in kg and lb, routine field preservation, duplicate webhooks, ask-first, undo, sync, routine refresh, left/right pairs and progress stats
+- 91 tests with Vitest: every rule in kg and lb, routine field preservation, duplicate webhooks, ask-first, undo, sync, routine refresh, left/right pairs and progress stats
 - `bench/latency.ts` measures storage requests per page at realistic latency (Progress: 601 requests and 2.5 s before the history document, 2 requests and ~50 ms after)
-- A 26-check browser test (`scripts/e2e.mjs`) runs the whole flow against a mock Hevy
+- A 29-check browser test (`scripts/e2e.mjs`) runs the whole flow against a mock Hevy
 
 ```bash
 npm install

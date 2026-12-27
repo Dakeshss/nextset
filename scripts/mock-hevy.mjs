@@ -62,7 +62,7 @@ http.createServer(async (req, res) => {
   if (url.pathname === "/_workout") {
     // Log another session at whatever the routine says now, hitting `reps` on every set.
     const id = url.searchParams.get("id"); const reps = Number(url.searchParams.get("reps") || 12);
-    state.workouts[id] = { id, title: "Push A", routine_id: "R1", created_at: new Date().toISOString(),
+    state.workouts[id] = { id, title: "Push A", routine_id: "R1", created_at: new Date().toISOString(), missed: url.searchParams.get("missed") === "1",
       exercises: state.routine.exercises.map((e) => ({ exercise_template_id: e.exercise_template_id, sets: e.sets.map((x) => ({ type: x.type, weight_kg: x.weight_kg, reps: x.type === "warmup" ? x.reps : reps })) })) };
     return json(res, 200, { ok: true });
   }
@@ -82,9 +82,11 @@ http.createServer(async (req, res) => {
     state.routine = { ...state.routine, title: b.routine.title, exercises: b.routine.exercises.map((e, i) => ({ ...e, index: i, title: state.routine.exercises[i]?.title })) };
     return json(res, 200, { routine: [state.routine] });
   }
+  if (url.pathname === "/v1/workouts" && req.method === "GET") return json(res, 200, { page: 1, page_count: 1, workouts: Object.values(state.workouts).reverse() });
+  // Workouts made with /_workout?missed=1 never get a webhook: only the events list knows them.
+  if (url.pathname === "/v1/workouts/events") return json(res, 200, { page: 1, page_count: 1, events: Object.values(state.workouts).filter((w) => w.missed).map((w) => ({ type: "updated", workout: w })) });
   const w = url.pathname.match(/^\/v1\/workouts\/(\w+)$/);
   if (w) return state.workouts[w[1]] ? json(res, 200, state.workouts[w[1]]) : json(res, 404, { error: "nf" });
-  if (url.pathname === "/v1/workouts/events") return json(res, 200, { page: 1, page_count: 1, events: [] });
   const t = url.pathname.match(/^\/v1\/exercise_templates\/(\w+)$/);
   if (t) return json(res, 200, templates[t[1]]);
   if (url.pathname.startsWith("/v1/exercise_history/")) return json(res, 200, { exercise_history: [] });

@@ -112,3 +112,40 @@ details { border-bottom: 1px solid var(--line); padding: 12px 0; }
 .lr-row { display: grid; grid-template-columns: 52px 1fr 76px; gap: 10px; align-items: center; }
 .lr-bar { height: 10px; border-radius: 6px; background: var(--panel-2); overflow: hidden; }
 .lr-bar > span { display: block; height: 100%; background: var(--accent); border-radius: 6px; }
+.ticks { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 6px; }
+.ticks li::before { content: "✓"; color: var(--accent); font-weight: 700; margin-right: 8px; }
+.features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.features .card p { margin: 6px 0 0; }
+@media (max-width: 760px) { .features { grid-template-columns: 1fr; } }
+.sim { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 14px; }
+.sim-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.sim-tabs button { background: var(--panel-2); color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 0.85rem; cursor: pointer; }
+.sim-tabs button.on { color: #0b0d10; background: var(--accent); border-color: var(--accent); font-weight: 600; }
+.sim-step { font-weight: 600; font-size: 0.92rem; margin-bottom: 8px; }
+.sim-num { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: #0b0d10; font-size: 0.75rem; margin-right: 6px; }
+.sim-sets { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.sim-set { display: grid; gap: 4px; }
+.stepper { display: grid; grid-template-columns: 30px 1fr 30px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel-2); }
+.stepper button { background: transparent; color: var(--text); border: 0; font-size: 1.1rem; cursor: pointer; min-height: 38px; }
+.stepper input { width: 100%; text-align: center; background: transparent; color: var(--text); border: 0; font: inherit; font-weight: 600; min-width: 0; }
+.sim-save { width: 100%; margin-top: 10px; }
+.sim-phone { max-width: none; box-shadow: none; }
+.sim-phone .was { color: var(--muted); text-decoration: line-through; margin-right: 6px; }
+.sim-phone .now { color: var(--accent); }
+@media (max-width: 760px) {
+  .grid3 { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .grid3 > .card { padding: 12px; }
+  .grid3 .stat { font-size: 1.4rem; }
+  .grid3 .small { font-size: 0.72rem; line-height: 1.3; }
+}
+/* Rules page: show only the settings the chosen rule uses (no JS needed). */
+.rule-card .f { display: none; }
+.rule-card:has(option[value="double"]:checked) :is(.f-increment, .f-roundStep, .f-repMin, .f-repMax),
+.rule-card:has(option[value="linear"]:checked) :is(.f-increment, .f-roundStep, .f-targetReps),
+.rule-card:has(option[value="rpe"]:checked) :is(.f-increment, .f-roundStep, .f-targetRpe),
+.rule-card:has(option[value="topset"]:checked) :is(.f-increment, .f-roundStep, .f-targetReps, .f-backoffPct),
+.rule-card:has(option[value="gzclp"]:checked) :is(.f-increment, .f-roundStep, .f-tier) { display: block; }
+.save-bar { position: sticky; bottom: 0; padding: 12px 0; background: linear-gradient(transparent, var(--bg) 40%); }
+.preview-item { padding: 10px 0; border-top: 1px solid var(--line); display: grid; gap: 2px; }
+.preview-item .was { color: var(--muted); text-decoration: line-through; }
+.preview-item .now { color: var(--accent); font-weight: 600; }

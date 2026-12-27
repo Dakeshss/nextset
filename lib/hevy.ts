@@ -136,6 +136,17 @@ export class HevyClient {
     return this.call<Workout>(`/v1/workouts/${encodeURIComponent(id)}`);
   }
 
+  /** The most recent workout started from a routine, from the last 30 workouts. */
+  async lastWorkoutFor(routineId: string): Promise<Workout | null> {
+    for (let page = 1; page <= 3; page++) {
+      const r = await this.call<{ page: number; page_count: number; workouts: Workout[] }>(`/v1/workouts?page=${page}&pageSize=10`);
+      const hit = (r.workouts ?? []).find((w) => w.routine_id === routineId);
+      if (hit) return hit;
+      if (!r.page_count || page >= r.page_count) break;
+    }
+    return null;
+  }
+
   async getRoutine(id: string): Promise<Routine> {
     const r = await this.call<{ routine: Routine } | Routine>(`/v1/routines/${encodeURIComponent(id)}`);
     return "routine" in r ? r.routine : r;

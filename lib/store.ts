@@ -105,6 +105,10 @@ export interface ExerciseRule {
   side?: "left" | "right" | "none";
   /** For a left/right pair: keep both at the same weight (default on). */
   keepEven?: boolean;
+  /** Weights this machine or rack can load, in kg (entered by the lifter). */
+  stack?: number[];
+  /** Weights logged on this exercise, in kg (learned from workouts). */
+  seenKg?: number[];
 }
 
 export interface RoutineRules {
@@ -112,6 +116,8 @@ export interface RoutineRules {
   title: string;
   enabled: boolean;
   exercises: Record<string, ExerciseRule>; // key: `${index}:${templateId}`
+  /** Warm-ups scale with the working weight (default on). */
+  warmupsFollow?: boolean;
 }
 
 export interface RulesRecord {

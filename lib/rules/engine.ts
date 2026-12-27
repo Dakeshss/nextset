@@ -55,7 +55,34 @@ interface Ctx {
 }
 
 const inc = (c: Ctx) => toKg(c.rule.increment, c.units);
-const round = (c: Ctx, kg: number) => roundKg(kg, c.rule.roundStep, c.units);
+/**
+ * The weight to load for a target. Goes by the equipment: a machine stack the
+ * lifter entered wins (next pin up, even an odd one like 52 -> 59), then a
+ * weight they have logged before that is close, then plate rounding.
+ */
+function round(c: Ctx, kg: number): number {
+  const std = roundKg(kg, c.rule.roundStep, c.units);
+  const eps = 0.01;
+  const step = Math.max(inc(c), toKg(c.rule.roundStep, c.units));
+  const pick = (list: number[] | undefined, maxGap: number) => {
+    if (!list?.length) return undefined;
+    if (kg > c.base + eps) {
+      const up = [...list].filter((s) => s > c.base + eps).sort((a, b) => a - b)[0];
+      return up != null && up - c.base <= maxGap ? up : undefined;
+    }
+    const down = [...list].filter((s) => s <= kg + eps).sort((a, b) => b - a)[0];
+    return down != null && kg - down <= maxGap ? down : undefined;
+  };
+  // Logged weights only nudge a target to a weight the lifter has really used next to it,
+  // never shrinking an intended jump: up for an increase, down for a decrease.
+  const seen = (() => {
+    const list = c.rule.seenKg;
+    if (!list?.length) return undefined;
+    if (kg > c.base + eps) return [...list].filter((s) => s >= kg - eps && s <= kg + step * 0.75).sort((a, b) => a - b)[0];
+    return [...list].filter((s) => s <= kg + eps && s >= kg - step * 0.75).sort((a, b) => b - a)[0];
+  })();
+  return pick(c.rule.stackKg, Math.max(c.base * 0.25, step)) ?? seen ?? std;
+}
 const w = (c: Ctx, kg: number) => fmt(kg, c.units);
 
 function result(c: Ctx, sets: RoutineSet[], reason: string, state: RuleState): ProgressResult {
@@ -67,7 +94,19 @@ function hold(c: Ctx, reason: string, state: RuleState = c.state): ProgressResul
   return result(c, setWorkingWeight(c.routine.sets, c.base), reason, state);
 }
 
+/**
+ * An off day: far fewer reps than last time at the same weight (under 70%).
+ * Bad sleep or a cold shouldn't start a deload, so it isn't counted as a miss.
+ */
+function isOffDay(c: Ctx): boolean {
+  const total = c.perf.reduce((n, s) => n + (s.reps ?? 0), 0);
+  return c.state.lastKg === c.base && (c.state.lastReps ?? 0) > 0 && total < 0.7 * (c.state.lastReps ?? 0);
+}
+
 function deloadOrCount(c: Ctx, missMsg: string, defaultLimit: number): ProgressResult {
+  if (isOffDay(c)) {
+    return { ...hold(c, `${missMsg} Well under last time at this weight (${c.state.lastReps} reps), so this counts as an off day, not a miss. Same target next time.`, c.state), offDay: true } as ProgressResult;
+  }
   const fails = (c.state.fails ?? 0) + 1;
   const limit = c.rule.failLimit ?? defaultLimit;
   if (fails >= limit) {
@@ -92,7 +131,9 @@ function doubleProgression(c: Ctx): ProgressResult {
     return result(c, sets, `${did} Top of the range on every set. Next: ${w(c, kg)}, aim for ${min}-${max} reps.`, { ...c.state, fails: 0 });
   }
   if (anyBelow) return deloadOrCount(c, `${did} Below ${min} reps.`, 2);
-  return hold(c, `${did} Keep ${w(c, c.base)} until every set reaches ${max}.`, { ...c.state, fails: 0 });
+  // A concrete aim for each set: one more rep than last time, up to the top of the range.
+  const aim = c.perf.map((s) => Math.min(max, (s.reps ?? 0) + 1)).join(", ");
+  return hold(c, `${did} Keep ${w(c, c.base)} and aim for ${aim} next time; it goes up once every set reaches ${max}.`, { ...c.state, fails: 0 });
 }
 
 function linear(c: Ctx): ProgressResult {
@@ -194,7 +235,14 @@ export function progress(routine: RoutineExercise, done: WorkoutExercise, rule: 
   for (const x of weights) counts.set(x, (counts.get(x) ?? 0) + 1);
   const base = [...counts.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0];
   const c: Ctx = { routine, done, rule, state, units, base: rule.kind === "topset" ? (perf[0].weight_kg ?? base) : base, perf, plannedCount: Math.max(1, workingSets(routine.sets).length) };
-  switch (rule.kind) {
+  const r = run(c);
+  // Remember this session for off-day detection (an off day itself isn't the new reference).
+  if ((r as ProgressResult & { offDay?: boolean }).offDay) return r;
+  return { ...r, state: { ...r.state, lastKg: c.base, lastReps: perf.reduce((n, s) => n + (s.reps ?? 0), 0) } };
+}
+
+function run(c: Ctx): ProgressResult {
+  switch (c.rule.kind) {
     case "double":
       return doubleProgression(c);
     case "linear":
@@ -205,5 +253,7 @@ export function progress(routine: RoutineExercise, done: WorkoutExercise, rule: 
       return topSet(c);
     case "gzclp":
       return gzclp(c);
+    default:
+      return { changed: false, sets: c.routine.sets.map((s) => ({ ...s })), reason: "No change.", state: c.state };
   }
 }

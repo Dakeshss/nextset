@@ -64,6 +64,11 @@ try {
   await page.goto(APP + "/routines/R1", { waitUntil: "networkidle0" });
   t = await text();
   check("rules page has new exercise", t.includes("Triceps Pushdown"));
+  await page.screenshot({ path: "/tmp/e2e/rules.png", fullPage: true });
+  await page.goto(APP + "/routines/R1?preview=1", { waitUntil: "networkidle0" });
+  t = await text();
+  check("preview shows what NextSet would write", t.includes("already processed") && t.includes("Bench Press"));
+  check("rules page hides fields the rule doesn't use", await page.evaluate(() => { const c = document.querySelector(".rule-card"); const vis = (sel) => getComputedStyle(c.querySelector(sel)).display !== "none"; return vis(".f-repMin") && !vis(".f-targetRpe") && !vis(".f-tier"); }));
   check("bench rule kept after refresh", t.includes("Bench Press"));
 
   // Workout 2 at new targets, all 12s → bench 65, pushdown progresses reps/weight
@@ -86,10 +91,18 @@ try {
   t = await text();
   check("removed exercise disappears, order follows Hevy", t.includes("Triceps Pushdown (Cable) · Bench Press (Barbell)") && t.includes("2 exercises"));
 
+  // A workout Hevy never sends a webhook for: opening the dashboard should still pick it up.
+  const putsBeforeMissed = (await get("/_state")).puts.length;
+  await get("/_workout?id=W9&reps=12&missed=1");
+  await page.goto(APP + "/dashboard", { waitUntil: "networkidle0" });
+  t = await text();
+  check("missed workout picked up just by opening the dashboard", (await get("/_state")).puts.length > putsBeforeMissed && t.includes("Updated in Hevy"));
+
   // Undo latest
   await page.goto(APP + "/dashboard", { waitUntil: "networkidle0" });
   await click("Undo");
   await sleep(500);
+  await click("Undo"); // the missed workout's change first, then W2's
   check("undo restores bench to 62.5", (await routineSets("BENCH")).every((s) => s.weight_kg === 62.5));
   await page.screenshot({ path: "/tmp/e2e/dashboard.png", fullPage: true });
 } catch (e) {

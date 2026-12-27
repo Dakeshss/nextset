@@ -246,3 +246,55 @@ describe("convertRuleUnits", () => {
     expect(convertRuleUnits(r, "kg", "kg")).toBe(r);
   });
 });
+
+describe("scaleWarmups", () => {
+  it("keeps the warm-up ladder's shape as the working weight moves, rounded to plates", async () => {
+    const { scaleWarmups } = await import("../lib/warmups");
+    const w = (kg: number) => ({ type: "warmup", weight_kg: kg, reps: 8 });
+    const n = (kg: number) => ({ type: "normal", weight_kg: kg, reps: 8 });
+    const before = [w(20), w(40), n(60), n(60)];
+    const up = scaleWarmups(before, [w(20), w(40), n(65), n(65)], 2.5, "kg");
+    expect(up.map((s) => s.weight_kg)).toEqual([22.5, 42.5, 65, 65]);
+    const down = scaleWarmups(before, [w(20), w(40), n(55), n(55)], 2.5, "kg");
+    expect(down.map((s) => s.weight_kg)).toEqual([17.5, 37.5, 55, 55]);
+    expect(scaleWarmups(before, before, 2.5, "kg")).toEqual(before);
+    expect(scaleWarmups([w(0), n(60)], [w(0), n(62.5)], 2.5, "kg")[0].weight_kg).toBe(0); // bodyweight warm-up untouched
+  });
+});
+
+describe("off days", () => {
+  it("a session far below the last one at the same weight isn't counted as a miss", () => {
+    const rule = { kind: "double" as const, increment: 2.5, roundStep: 2.5, repMin: 8, repMax: 12 };
+    const ex = { exercise_template_id: "X", sets: Array.from({ length: 3 }, () => ({ type: "normal", weight_kg: 60, reps: null, rep_range: { start: 8, end: 12 } })) };
+    const done = (reps: number[]) => ({ exercise_template_id: "X", sets: reps.map((r) => ({ type: "normal", weight_kg: 60, reps: r })) });
+    const s1 = progress(ex, done([10, 9, 9]), rule, {}, "kg");
+    expect(s1.state).toMatchObject({ lastKg: 60, lastReps: 28 });
+    const bad = progress(ex, done([7, 6, 5]), rule, s1.state, "kg"); // 18 < 70% of 28
+    expect(bad.reason).toMatch(/off day/);
+    expect(bad.state.fails ?? 0).toBe(0);
+    expect(bad.state.lastReps).toBe(28); // the off day isn't the new reference
+    const meh = progress(ex, done([8, 7, 7]), rule, s1.state, "kg"); // 22 >= 70%: a real miss
+    expect(meh.state.fails).toBe(1);
+  });
+});
+
+describe("equipment-aware weights", () => {
+  const rule = { kind: "double" as const, increment: 2.5, roundStep: 2.5, repMin: 8, repMax: 12 };
+  const ex = (kg: number) => ({ exercise_template_id: "X", sets: Array.from({ length: 2 }, () => ({ type: "normal", weight_kg: kg, reps: null, rep_range: { start: 8, end: 12 } })) });
+  const top = (kg: number) => ({ exercise_template_id: "X", sets: [12, 12].map((r) => ({ type: "normal", weight_kg: kg, reps: r })) });
+  const low = (kg: number) => ({ exercise_template_id: "X", sets: [5, 5].map((r) => ({ type: "normal", weight_kg: kg, reps: r })) });
+  it("a machine stack moves to the next real pin, even an odd one", () => {
+    expect(progress(ex(52), top(52), { ...rule, stackKg: [45, 52, 59, 66] }, {}, "kg").sets[0].weight_kg).toBe(59);
+  });
+  it("a deload lands on a real pin below", () => {
+    const r = progress(ex(59), low(59), { ...rule, stackKg: [45, 52, 59, 66] }, { fails: 1 }, "kg");
+    expect(r.sets[0].weight_kg).toBe(52);
+  });
+  it("a learned weight right above the target is used, a far one isn't", () => {
+    expect(progress(ex(22), top(22), { ...rule, increment: 2, roundStep: 2, seenKg: [20, 22, 24.5] }, {}, "kg").sets[0].weight_kg).toBe(24.5);
+    expect(progress(ex(52), top(52), { ...rule, seenKg: [52, 59] }, {}, "kg").sets[0].weight_kg).toBe(55);
+  });
+  it("never shrinks an intended jump", () => {
+    expect(progress(ex(60), top(60), { ...rule, increment: 5, seenKg: [60, 62.5] }, {}, "kg").sets[0].weight_kg).toBe(65);
+  });
+});

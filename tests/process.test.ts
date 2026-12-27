@@ -104,7 +104,7 @@ describe("processWorkout", () => {
     expect(r.status).toBe("applied");
     expect(hevy.puts).toHaveLength(1);
     const ex = hevy.puts[0].body.routine.exercises;
-    expect(ex[0].sets[0]).toMatchObject({ type: "warmup", weight_kg: 40 });
+    expect(ex[0].sets[0]).toMatchObject({ type: "warmup", weight_kg: 42.5 }); // warm-up follows 60 -> 62.5
     expect(ex[0].sets[1]).toMatchObject({ weight_kg: 62.5, rep_range: { start: 8, end: 12 } });
     expect(ex[0].pinned_notes.map((n: any) => n.content)).toEqual(["Elbows tucked", "Slow eccentric", expect.stringMatching(/^NextSet: /)]);
     expect(hevy.puts[0].body.routine.title).toBe("Full body A 🟢");
@@ -326,7 +326,7 @@ describe("interrupted runs", () => {
       const c = (await listChanges("U1", 5))[0];
       expect(c.status).toBe("applied");
       const squat = Object.values((await getRules("U1")).routines.R1.exercises).find((e) => e.templateId === "SQUAT")!;
-      expect(squat.state).toEqual({ fails: 0 });
+      expect(squat.state).toMatchObject({ fails: 0 });
       // And after that it's done for good.
       later(10);
       expect((await processWorkout("U1", "W1", client())).status).toBe("duplicate");
@@ -422,5 +422,31 @@ describe("redo never counts a session twice", () => {
     expect(r3.status).toBe("nochange");
     expect(await state()).toEqual(after1);
     expect(hevy.routines.get("R1")!.exercises[0].sets[1].weight_kg).toBe(60); // never deloaded
+  });
+});
+
+describe("warm-ups setting", () => {
+  it("leaves warm-ups alone when the routine turns it off", async () => {
+    await manage();
+    await updateRules("U1", (r) => {
+      r.routines.R1.warmupsFollow = false;
+    });
+    hevy.workouts.set("W1", workout("W1", [12, 12, 12], [5, 5, 5, 5, 5]));
+    await processWorkout("U1", "W1", client());
+    expect(hevy.routines.get("R1")!.exercises[0].sets[0].weight_kg).toBe(40);
+  });
+});
+
+describe("equipment learning", () => {
+  it("remembers logged weights and uses an entered machine stack", async () => {
+    await manage();
+    await updateRules("U1", (r) => {
+      for (const e of Object.values(r.routines.R1.exercises)) if (e.templateId === "BENCH") e.stack = [55, 60, 67];
+    });
+    hevy.workouts.set("W1", workout("W1", [12, 12, 12], [5, 5, 5, 5, 5]));
+    await processWorkout("U1", "W1", client());
+    expect(hevy.routines.get("R1")!.exercises[0].sets[1].weight_kg).toBe(67); // next pin, not 62.5
+    const squat = Object.values((await getRules("U1")).routines.R1.exercises).find((e) => e.templateId === "SQUAT")!;
+    expect(squat.seenKg).toEqual([100]);
   });
 });
