@@ -28,3 +28,12 @@ export const RULE_LABELS: Record<RuleConfig["kind"], string> = {
   gzclp: "GZCLP",
   hold: "Hold (no changes)",
 };
+
+/** Default double-progression range from a fixed rep target: 8 reps becomes 6-10. */
+export function doubleRangeFor(rule: RuleConfig): { repMin: number; repMax: number } {
+  if (rule.repMin != null && rule.repMax != null) return { repMin: rule.repMin, repMax: rule.repMax };
+  const t = rule.targetReps ?? 8;
+  const repMin = Math.max(3, t - 2);
+  return { repMin, repMax: repMin + 4 };
+}
+

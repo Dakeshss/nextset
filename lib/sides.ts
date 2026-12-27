@@ -51,7 +51,8 @@ export function evenOutSides(items: ChangeItem[], keepEven: (item: ChangeItem) =
       const cap = Math.max(before, otherAfter);
       me.after = me.after.map((s) => (working(s) && (s.weight_kg ?? 0) > cap ? { ...s, weight_kg: cap } : s));
       me.changed = JSON.stringify(me.after) !== JSON.stringify(me.before);
-      me.reason = `${SIDE_LABEL[me.side!]} side earned ${fmt(after, units)}, holding at ${fmt(cap, units)} until your ${SIDE_LABEL[other.side!].toLowerCase()} side catches up. ${me.reason}`;
+      const did = me.reason.replace(/\s*Next:.*$/s, "").trim();
+      me.reason = `${did} Earned ${fmt(after, units)}, but staying at ${fmt(cap, units)} until your ${SIDE_LABEL[other.side!].toLowerCase()} side gets there too.`;
       me.heldForSide = true;
     }
   }

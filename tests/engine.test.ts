@@ -212,3 +212,13 @@ describe("stall detection", () => {
     expect(e1rm(100, 1)).toBe(100);
   });
 });
+
+describe("doubleRangeFor", () => {
+  it("turns a fixed target into a range around it, keeping an existing range", async () => {
+    const { doubleRangeFor } = await import("../lib/rules/guess");
+    expect(doubleRangeFor({ kind: "linear", increment: 2.5, roundStep: 2.5, targetReps: 8 })).toEqual({ repMin: 6, repMax: 10 });
+    expect(doubleRangeFor({ kind: "linear", increment: 2.5, roundStep: 2.5, targetReps: 12 })).toEqual({ repMin: 10, repMax: 14 });
+    expect(doubleRangeFor({ kind: "linear", increment: 2.5, roundStep: 2.5, targetReps: 5 })).toEqual({ repMin: 3, repMax: 7 });
+    expect(doubleRangeFor({ kind: "double", increment: 2.5, roundStep: 2.5, repMin: 8, repMax: 12 })).toEqual({ repMin: 8, repMax: 12 });
+  });
+});

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { HevyClient } from "@/lib/hevy";
 import { approveChange, buildRoutineRules, refreshRoutines, rejectChange, setRoutineStatus, syncUser, undoChange } from "@/lib/process";
+import { doubleRangeFor } from "@/lib/rules/guess";
 import { clearSession, requireUser } from "@/lib/session";
 import { deleteUserData, getRules, patchUser, updateRules, type RoutineRules } from "@/lib/store";
 import type { RuleConfig, RuleKind, Units } from "@/lib/types";
@@ -80,6 +81,26 @@ export async function saveRoutineRules(form: FormData) {
   if (wasOn !== undefined && nowOn !== wasOn) await setRoutineStatus(user.userId, nowOn ? { on: [routineId], off: [] } : { on: [], off: [routineId] });
   revalidatePath("/dashboard");
   redirect(`/routines/${routineId}?saved=1`);
+}
+
+/** Switch every weighted exercise (one routine, or all) to double progression. Holds stay holds. */
+export async function useDoubleProgression(form: FormData) {
+  const user = await requireUser();
+  const only = form.get("routineId") ? String(form.get("routineId")) : null;
+  let n = 0;
+  await updateRules(user.userId, (rec) => {
+    for (const rr of Object.values(rec.routines)) {
+      if (only && rr.routineId !== only) continue;
+      for (const er of Object.values(rr.exercises)) {
+        if (er.rule.kind === "hold" || er.rule.kind === "double") continue;
+        er.rule = { ...er.rule, kind: "double", ...doubleRangeFor(er.rule) };
+        er.state = {};
+        n++;
+      }
+    }
+  });
+  revalidatePath("/dashboard");
+  redirect(only ? `/routines/${only}?saved=1` : `/dashboard?switched=${n}`);
 }
 
 export async function toggleRoutine(form: FormData) {

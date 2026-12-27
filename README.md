@@ -15,7 +15,7 @@ Long-time Hevy users keep asking for the same thing: progression on *their own* 
 ## What it does
 
 - **Hands-off:** runs on Hevy's workout webhook, so you never need to open NextSet after setup.
-- **Six rules:** double progression, linear, RPE target, top set + back-offs, GZCLP (T1/T2), and hold.
+- **Six rules:** double progression, linear, RPE target, top set + back-offs, GZCLP (T1/T2), and hold. See [every rule worked through session by session](docs/rules.md), generated from the real engine. A "Switch all" button moves every weighted lift to double progression in one go.
 - **Real plates:** rounds to 2.5 kg or 5 lb on barbells, 2 kg dumbbells, and 5 kg jumps for lower-body barbell lifts. Everything is adjustable, in kg or lb.
 - **Green light in Hevy:** every routine NextSet manages gets a 🟢 at the end of its name in your Hevy routine list, so you can see it's on without leaving the app. It turns 🟡 when a change is waiting for your OK, and comes off when you turn NextSet off.
 - **Explains itself:** each change adds a `NextSet:` note to the exercise (as a Hevy pinned note), such as *"Did 12, 12, 12 at 60 kg (range 8-12). Next: 62.5 kg."* Your own notes stay as they are.
@@ -53,7 +53,7 @@ Long-time Hevy users keep asking for the same thing: progression on *their own* 
 - Next.js 15 (App Router, server actions) on Netlify
 - Netlify Blobs for storage (no database to set up). Tokens are encrypted with AES-256-GCM.
 - A scheduled Netlify Function (`netlify/functions/sync.mts`) runs hourly as a catch-up
-- 70 tests with Vitest: every rule in kg and lb, routine field preservation, duplicate webhooks, ask-first, undo, sync, routine refresh, left/right pairs and progress stats
+- 71 tests with Vitest: every rule in kg and lb, routine field preservation, duplicate webhooks, ask-first, undo, sync, routine refresh, left/right pairs and progress stats
 - A 26-check browser test (`scripts/e2e.mjs`) runs the whole flow against a mock Hevy
 
 ```bash

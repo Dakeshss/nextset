@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { approve, deleteEverything, refreshNow, reject, saveSettings, signOut, syncNow, toggleRoutine, undo } from "@/app/actions";
+import { approve, deleteEverything, refreshNow, reject, saveSettings, signOut, syncNow, toggleRoutine, undo, useDoubleProgression } from "@/app/actions";
 import { refreshRoutines } from "@/lib/process";
 import { summarizeSets, when } from "@/lib/format";
 import { canUndo } from "@/lib/process";
@@ -94,6 +94,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </div>
       )}
       {sp.error && <div className="notice err">{sp.error}</div>}
+      {sp.switched != null && <div className="notice ok">Switched {sp.switched} exercise(s) to double progression. Check the ranges on each routine&apos;s Rules page.</div>}
       {sp.refreshed && <div className="notice ok">Routines re-read from Hevy.</div>}
       {sp.synced != null && <div className="notice">Sync finished: {sp.synced === "0" ? "nothing new" : `${sp.synced} workout(s) processed`}.</div>}
       {user.disconnected && (
@@ -206,6 +207,13 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             <span>Ask me first before changing any routine</span>
           </label>
           <button className="btn small">Save</button>
+        </form>
+        <form action={useDoubleProgression} className="card row">
+          <div className="small">
+            <b>Double progression for all weighted lifts</b>
+            <div className="muted">Same weight until every set reaches the top of its rep range, then add weight. A fixed target of 8 reps becomes 6-10. Bodyweight holds stay as they are.</div>
+          </div>
+          <button className="btn small">Switch all</button>
         </form>
         <div className="card row">
           <div className="muted small">Units: {user.units}. To switch, go through setup again.</div>

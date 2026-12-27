@@ -24,7 +24,7 @@ describe("sides", () => {
     expect(l.after[0].weight_kg).toBe(50);
     expect(l.changed).toBe(false);
     expect(l.heldForSide).toBe(true);
-    expect(l.reason).toMatch(/until your right side catches up/);
+    expect(l.reason).toMatch(/until your right side gets there too/);
     expect(r.after[0].weight_kg).toBe(50);
   });
   it("lets both go up together, and never lowers a side", () => {
