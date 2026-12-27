@@ -53,7 +53,8 @@ Long-time Hevy users keep asking for the same thing: progression on *their own* 
 - Next.js 15 (App Router, server actions) on Netlify
 - Netlify Blobs for storage (no database to set up). Tokens are encrypted with AES-256-GCM.
 - A scheduled Netlify Function (`netlify/functions/sync.mts`) runs hourly as a catch-up
-- 71 tests with Vitest: every rule in kg and lb, routine field preservation, duplicate webhooks, ask-first, undo, sync, routine refresh, left/right pairs and progress stats
+- 81 tests with Vitest: every rule in kg and lb, routine field preservation, duplicate webhooks, ask-first, undo, sync, routine refresh, left/right pairs and progress stats
+- `bench/latency.ts` measures storage requests per page at realistic latency (Progress: 601 requests and 2.5 s before the history document, 2 requests and ~50 ms after)
 - A 26-check browser test (`scripts/e2e.mjs`) runs the whole flow against a mock Hevy
 
 ```bash

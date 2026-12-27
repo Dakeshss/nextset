@@ -12,6 +12,14 @@ const RULES = [
   ["Hold", "Never touched. For accessories you run by feel.", "Anything"],
 ];
 
+// Fixed messages only: never print text taken from the URL.
+const SIGNIN_ERRORS: Record<string, string> = {
+  cancelled: "You cancelled the connection.",
+  hevy: "Hevy returned an error. Please try again.",
+  expired: "Sign-in expired. Please try again.",
+  failed: "Could not finish connecting to Hevy. Please try again.",
+};
+
 export default async function Home({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
   let signedIn = false;
@@ -22,7 +30,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
   }
   return (
     <>
-      {sp.error && <div className="notice err">{sp.error}</div>}
+      {sp.error && <div className="notice err">{SIGNIN_ERRORS[String(sp.error)] ?? SIGNIN_ERRORS.failed}</div>}
       {sp.deleted && <div className="notice ok">All your NextSet data has been deleted. To remove access fully, disconnect NextSet in your Hevy settings too.</div>}
       {sp.signin && <div className="notice">Connect your Hevy account to continue.</div>}
 

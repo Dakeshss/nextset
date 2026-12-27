@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export default async function Progress() {
   const user = await requireUser();
-  const summary = summarize(await listChanges(user.userId, 500));
+  const summary = summarize(await listChanges(user.userId, 300));
   return (
     <div className="stack">
       <div className="row">

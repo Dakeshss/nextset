@@ -9,12 +9,12 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   const p = req.nextUrl.searchParams;
-  const back = (msg: string) => NextResponse.redirect(`${config.appUrl}/?error=${encodeURIComponent(msg)}`);
-  if (p.get("error")) return back(p.get("error") === "access_denied" ? "You cancelled the connection." : "Hevy returned an error.");
+  const back = (code: "cancelled" | "hevy" | "expired" | "failed") => NextResponse.redirect(`${config.appUrl}/?error=${code}`);
+  if (p.get("error")) return back(p.get("error") === "access_denied" ? "cancelled" : "hevy");
   const code = p.get("code");
   const state = p.get("state");
   const expected = req.cookies.get("ns_oauth_state")?.value;
-  if (!code || !state || !expected || !safeEqual(state, expected)) return back("Sign-in expired. Please try again.");
+  if (!code || !state || !expected || !safeEqual(state, expected)) return back("expired");
 
   try {
     const t0 = Date.now();
@@ -32,15 +32,17 @@ export async function GET(req: NextRequest) {
       connectedAt: existing?.connectedAt ?? new Date().toISOString(),
       lastSyncAt: existing?.lastSyncAt,
       setupDone: existing?.setupDone ?? false,
+      // A new account starts at a fresh version, so a cookie from before a "delete my data" never works again.
+      sessionVersion: existing?.sessionVersion ?? Math.floor(Date.now() / 1000),
       disconnected: false,
     });
     console.log("oauth: user saved", Date.now() - t0, "ms");
     const res = NextResponse.redirect(`${config.appUrl}${existing?.setupDone ? "/dashboard" : "/setup"}`);
-    res.cookies.set(sessionCookie(t.user_id));
+    res.cookies.set(sessionCookie(t.user_id, (await getUser(t.user_id))?.sessionVersion ?? 0));
     res.cookies.delete("ns_oauth_state");
     return res;
   } catch (e) {
     console.error("oauth callback", e);
-    return back("Could not finish connecting to Hevy. Please try again.");
+    return back("failed");
   }
 }

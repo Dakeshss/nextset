@@ -57,7 +57,14 @@ export async function getAccessToken(userId: string): Promise<string> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const cur = await kv.get<UserRecord>(keys.user(userId));
     if (!cur) throw new HevyError(401, "User not connected");
-    const t = openTokens(cur.value.tokens);
+    let t: Tokens;
+    try {
+      t = openTokens(cur.value.tokens);
+    } catch {
+      // Tokens sealed with an old key (the client secret was rotated): the user has to reconnect.
+      await kv.set(keys.user(userId), { ...cur.value, disconnected: true }, { onlyIfMatch: cur.etag });
+      throw new HevyError(401, "Stored Hevy tokens can't be read; reconnect needed");
+    }
     if (t.expiresAt - 60_000 > Date.now()) return t.access;
     let fresh: TokenResponse;
     try {
@@ -93,7 +100,7 @@ export async function getAccessToken(userId: string): Promise<string> {
 export class HevyClient {
   constructor(private userId: string, private token?: string) {}
 
-  private async call<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
+  private async call<T>(path: string, init: RequestInit = {}, retry = true, attempt = 0): Promise<T> {
     const token = this.token ?? (await getAccessToken(this.userId));
     const res = await fetch(`${config.hevyApi}${path}`, {
       signal: AbortSignal.timeout(10_000),
@@ -105,14 +112,21 @@ export class HevyClient {
       const kv = getKV();
       const cur = await kv.get<UserRecord>(keys.user(this.userId));
       if (cur) {
-        const t = openTokens(cur.value.tokens);
-        await kv.set(keys.user(this.userId), { ...cur.value, tokens: encrypt(JSON.stringify({ ...t, expiresAt: 0 })) }, { onlyIfMatch: cur.etag });
+        try {
+          const t = openTokens(cur.value.tokens);
+          await kv.set(keys.user(this.userId), { ...cur.value, tokens: encrypt(JSON.stringify({ ...t, expiresAt: 0 })) }, { onlyIfMatch: cur.etag });
+        } catch {
+          /* unreadable tokens: getAccessToken marks the user disconnected */
+        }
       }
       return this.call(path, init, false);
     }
-    if (res.status === 429 && retry) {
-      await new Promise((r) => setTimeout(r, 1500));
-      return this.call(path, init, false);
+    if ((res.status === 429 || res.status >= 500) && attempt < 3) {
+      // Busy or briefly down: wait (as long as Hevy asks, up to 5 s) and try again, up to 3 times.
+      const after = Number(res.headers.get("retry-after"));
+      const wait = Number.isFinite(after) && after > 0 ? Math.min(5_000, after * 1000) : 400 * 2 ** attempt + Math.random() * 300;
+      await new Promise((r) => setTimeout(r, wait));
+      return this.call(path, init, retry, attempt + 1);
     }
     if (!res.ok) throw new HevyError(res.status, `${init.method ?? "GET"} ${path} failed: ${res.status} ${(await res.text().catch(() => "")).slice(0, 200)}`);
     return res.status === 204 ? (undefined as T) : res.json();
@@ -128,13 +142,12 @@ export class HevyClient {
   }
 
   async listRoutines(): Promise<Routine[]> {
-    const out: Routine[] = [];
-    for (let page = 1; page <= 20; page++) {
-      const r = await this.call<{ page: number; page_count: number; routines: Routine[] }>(`/v1/routines?page=${page}&pageSize=10`);
-      out.push(...(r.routines ?? []));
-      if (!r.page_count || page >= r.page_count) break;
-    }
-    return out;
+    type Page = { page: number; page_count: number; routines: Routine[] };
+    const get = (page: number) => this.call<Page>(`/v1/routines?page=${page}&pageSize=10`);
+    const first = await get(1);
+    // Hevy pages routines 10 at a time: fetch the rest together, not one after another.
+    const rest = await Promise.all(Array.from({ length: Math.min(19, Math.max(0, (first.page_count ?? 1) - 1)) }, (_, i) => get(i + 2)));
+    return [first, ...rest].flatMap((p) => p.routines ?? []);
   }
 
   async putRoutine(id: string, body: unknown): Promise<Routine> {
@@ -164,7 +177,7 @@ export class HevyClient {
   /** Workout events since a time, newest first. */
   async workoutEventsSince(since: string): Promise<Array<{ type: string; workout?: Workout; id?: string }>> {
     const out: Array<{ type: string; workout?: Workout; id?: string }> = [];
-    for (let page = 1; page <= 5; page++) {
+    for (let page = 1; page <= 20; page++) {
       const r = await this.call<{ page: number; page_count: number; events: Array<{ type: string; workout?: Workout; id?: string }> }>(`/v1/workouts/events?page=${page}&pageSize=10&since=${encodeURIComponent(since)}`);
       out.push(...(r.events ?? []));
       if (!r.page_count || page >= r.page_count) break;

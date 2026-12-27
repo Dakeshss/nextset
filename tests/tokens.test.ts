@@ -57,3 +57,21 @@ describe("token refresh", () => {
     expect((await getUser("U"))!.disconnected).toBe(true);
   });
 });
+
+describe("sessions", () => {
+  it("sign, verify, expire and revoke", async () => {
+    const { signSession, readSession } = await import("../lib/session");
+    const v = signSession("U", 3);
+    expect(readSession(v)).toEqual({ userId: "U", version: 3 });
+    expect(readSession(v.replace(".3.", ".4."))).toBeNull(); // can't forge a version
+    expect(readSession(signSession("U", 3, Math.floor(Date.now() / 1000) - 181 * 86400))).toBeNull(); // expired
+    expect(readSession("U.abc")).toBeNull(); // old format no longer accepted
+    expect(readSession(signSession("a.b", 0))).toEqual({ userId: "a.b", version: 0 });
+  });
+  it("unreadable tokens mark the user disconnected instead of crashing", async () => {
+    const u = (await getUser("U"))!;
+    await saveUser({ ...u, tokens: "garbage.garbage.garbage" });
+    await expect(getAccessToken("U")).rejects.toThrow(/reconnect/);
+    expect((await getUser("U"))!.disconnected).toBe(true);
+  });
+});

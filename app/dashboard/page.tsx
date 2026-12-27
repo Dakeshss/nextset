@@ -1,22 +1,33 @@
 import Link from "next/link";
-import { approve, deleteEverything, refreshNow, reject, saveSettings, signOut, syncNow, toggleRoutine, undo, useDoubleProgression } from "@/app/actions";
+import { approve, deleteEverything, refreshNow, reject, saveSettings, signOut, signOutEverywhere, syncNow, toggleRoutine, undo, useDoubleProgression } from "@/app/actions";
 import { refreshRoutines } from "@/lib/process";
 import { summarizeSets, when } from "@/lib/format";
 import { canUndo } from "@/lib/process";
 import { RULE_LABELS } from "@/lib/rules/guess";
 import { requireUser } from "@/lib/session";
-import { getRules, getUser, listChanges, type ChangeRecord } from "@/lib/store";
+import { getRules, listChanges, type ChangeRecord } from "@/lib/store";
 import type { Units } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
 const STATUS: Record<ChangeRecord["status"], string> = {
   applied: "Updated in Hevy",
+  applying: "Updating Hevy…",
   pending: "Waiting for you",
   undone: "Undone",
   rejected: "Skipped",
   nochange: "No change",
   error: "Error",
+};
+
+// Fixed messages only: never print text taken from the URL.
+const DASH_ERRORS: Record<string, string> = {
+  "undo-latest": "Only the latest change to a routine can be undone.",
+  "not-pending": "That change isn't waiting for approval any more.",
+  sync: "Sync failed. Hevy may be busy; NextSet tries again on its own every hour.",
+  refresh: "Couldn't read your routines from Hevy just now. Try again in a minute.",
+  confirm: "Tick the box to confirm before deleting your data.",
+  action: "Something went wrong talking to Hevy. Nothing was changed; please try again.",
 };
 
 function ChangeCard({ c, units, undoable }: { c: ChangeRecord; units: Units; undoable: boolean }) {
@@ -76,8 +87,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   const user = await requireUser();
   // Pick up edits made to routines in Hevy on every visit (30 s guard against double loads).
-  if (!sp.refreshed) await refreshRoutines(user.userId, undefined, 30_000).catch((e) => console.error("refreshRoutines", e));
-  const fresh = (await getUser(user.userId)) ?? user;
+  const refreshed = sp.refreshed ? null : await refreshRoutines(user.userId, undefined, 30_000, user).catch((e) => (console.error("refreshRoutines", e), null));
+  const fresh = { ...user, otherRoutines: refreshed?.otherRoutines ?? user.otherRoutines };
   const [rules, changes] = await Promise.all([getRules(user.userId), listChanges(user.userId, 40)]);
   const routines = Object.values(rules.routines).sort((a, b) => a.title.localeCompare(b.title));
   const applied = changes.filter((c) => c.status === "applied").reduce((n, c) => n + c.items.filter((i) => i.changed).length, 0);
@@ -93,7 +104,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           You&apos;re set. Next time you save a workout from one of your routines in Hevy, the next session will appear here and in the routine itself.
         </div>
       )}
-      {sp.error && <div className="notice err">{sp.error}</div>}
+      {sp.error && <div className="notice err">{DASH_ERRORS[String(sp.error)] ?? DASH_ERRORS.action}</div>}
       {sp.switched != null && <div className="notice ok">Switched {sp.switched} exercise(s) to double progression. Check the ranges on each routine&apos;s Rules page.</div>}
       {sp.refreshed && <div className="notice ok">Routines re-read from Hevy.</div>}
       {sp.synced != null && <div className="notice">Sync finished: {sp.synced === "0" ? "nothing new" : `${sp.synced} workout(s) processed`}.</div>}
@@ -225,9 +236,17 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <form action={signOut}>
             <button className="btn small ghost">Sign out</button>
           </form>
-          <form action={deleteEverything}>
-            <button className="btn small danger">Delete all my data</button>
+          <form action={signOutEverywhere}>
+            <button className="btn small ghost">Sign out on all devices</button>
           </form>
+        </div>
+        <form action={deleteEverything} className="card row">
+          <label className="check small">
+            <input type="checkbox" name="confirm" required /> I&apos;m sure: delete everything NextSet stores about me
+          </label>
+          <button className="btn small danger">Delete all my data</button>
+        </form>
+        <div>
         </div>
       </section>
     </div>

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { HevyClient } from "@/lib/hevy";
 import { approveChange, buildRoutineRules, refreshRoutines, rejectChange, setRoutineStatus, syncUser, undoChange } from "@/lib/process";
-import { doubleRangeFor } from "@/lib/rules/guess";
+import { convertRuleUnits, doubleRangeFor, sanitizeRule } from "@/lib/rules/guess";
 import { clearSession, requireUser } from "@/lib/session";
 import { deleteUserData, getRules, patchUser, updateRules, type RoutineRules } from "@/lib/store";
 import type { RuleConfig, RuleKind, Units } from "@/lib/types";
@@ -23,15 +23,22 @@ export async function saveSetup(form: FormData) {
   const askFirst = form.get("askFirst") === "on";
   const chosen = new Set(form.getAll("routine").map(String));
   const client = new HevyClient(user.userId);
-  const routines = await client.listRoutines();
+  let routines: Awaited<ReturnType<HevyClient["listRoutines"]>>;
+  try {
+    routines = await client.listRoutines();
+  } catch (e) {
+    console.error("setup: list routines", e);
+    redirect("/setup?error=hevy");
+  }
   const unitsChanged = units !== user.units;
   await patchUser(user.userId, { units, askFirst });
   const existing = await getRules(user.userId);
   const built: RoutineRules[] = [];
   for (const r of routines) {
     if (!chosen.has(r.id) && !existing.routines[r.id]) continue;
-    // Changing units resets increments, which are stored in the user's units.
-    const rr = await buildRoutineRules(client, r, unitsChanged ? undefined : existing.routines[r.id], units);
+    const rr = await buildRoutineRules(client, r, existing.routines[r.id], units);
+    // Increments are stored in the user's units: convert them, keep everything else (rules, sides, progress).
+    if (unitsChanged) for (const er of Object.values(rr.exercises)) er.rule = convertRuleUnits(er.rule, user.units, units);
     rr.enabled = chosen.has(r.id);
     built.push(rr);
   }
@@ -73,7 +80,7 @@ export async function saveRoutineRules(form: FormData) {
       er.side = side === "left" || side === "right" || side === "none" ? side : undefined;
       if (p("keepEvenShown")) er.keepEven = p("keepEven") === "on";
       const kindChanged = kind !== er.rule.kind;
-      er.rule = rule;
+      er.rule = sanitizeRule(rule, er.rule, user.units);
       if (kindChanged) er.state = {};
     }
   });
@@ -126,7 +133,9 @@ async function changeAction(form: FormData, fn: (userId: string, id: string) => 
   try {
     await fn(user.userId, id);
   } catch (e) {
-    redirect(`/dashboard?error=${encodeURIComponent((e as Error).message)}`);
+    console.error("change action", id, e);
+    const msg = (e as Error).message;
+    redirect(`/dashboard?error=${/latest change/.test(msg) ? "undo-latest" : /not waiting/.test(msg) ? "not-pending" : "action"}`);
   }
   revalidatePath("/dashboard");
 }
@@ -147,7 +156,8 @@ export async function syncNow() {
   try {
     n = (await syncUser(user.userId)).processed;
   } catch (e) {
-    redirect(`/dashboard?error=${encodeURIComponent("Sync failed: " + (e as Error).message)}`);
+    console.error("sync now", e);
+    redirect("/dashboard?error=sync");
   }
   revalidatePath("/dashboard");
   redirect(`/dashboard?synced=${n}`);
@@ -158,7 +168,8 @@ export async function refreshNow() {
   try {
     await refreshRoutines(user.userId);
   } catch (e) {
-    redirect(`/dashboard?error=${encodeURIComponent("Couldn't read routines from Hevy: " + (e as Error).message)}`);
+    console.error("refresh now", e);
+    redirect("/dashboard?error=refresh");
   }
   revalidatePath("/dashboard");
   redirect("/dashboard?refreshed=1");
@@ -169,12 +180,21 @@ export async function signOut() {
   redirect("/");
 }
 
-export async function deleteEverything() {
+/** Cancel every session on every device (e.g. a lost phone). */
+export async function signOutEverywhere() {
   const user = await requireUser();
+  await patchUser(user.userId, { sessionVersion: (user.sessionVersion ?? 0) + 1 });
+  await clearSession();
+  redirect("/");
+}
+
+export async function deleteEverything(form: FormData) {
+  const user = await requireUser();
+  if (form.get("confirm") !== "on") redirect("/dashboard?error=confirm");
   // Take NextSet's status line off the routines before forgetting them.
   const ids = Object.keys((await getRules(user.userId)).routines);
   await setRoutineStatus(user.userId, { on: [], off: ids }).catch(() => {});
   await deleteUserData(user.userId);
-  await clearSession();
+  await clearSession(); // the user record is gone, so no old cookie can sign back in
   redirect("/?deleted=1");
 }

@@ -81,3 +81,12 @@ describe("applyEdits", () => {
     expect(next.exercises[0].exercise_template_id).toBe("F");
   });
 });
+
+describe("applyEdits with a deleted side", () => {
+  it("skips the edit instead of writing the left side's weights onto the right", () => {
+    const ex = (kg: number) => ({ index: 0, title: "Row", exercise_template_id: "ROW", superset_id: null, rest_seconds: 60, sets: [{ type: "normal", weight_kg: kg, reps: 10 }] });
+    const r = { id: "R", title: "U", exercises: [ex(40)] }; // only one copy left
+    const out = applyEdits(r as any, [{ index: 1, exercise_template_id: "ROW", sets: [{ type: "normal", weight_kg: 99, reps: 10 }], note: null, occurrence: 1 }]);
+    expect(out.exercises[0].sets[0].weight_kg).toBe(40);
+  });
+});

@@ -37,3 +37,43 @@ export function doubleRangeFor(rule: RuleConfig): { repMin: number; repMax: numb
   return { repMin, repMax: repMin + 4 };
 }
 
+
+const clamp = (v: number | undefined, lo: number, hi: number, round = false) => {
+  if (v == null || !Number.isFinite(v)) return undefined;
+  const x = Math.min(hi, Math.max(lo, v));
+  return round ? Math.round(x) : x;
+};
+
+/**
+ * Keep a rule saved from the form inside sane limits, so a typo can't make
+ * NextSet write nonsense to someone's routine. Falls back to the previous rule.
+ */
+export function sanitizeRule(rule: RuleConfig, prev: RuleConfig, units: Units): RuleConfig {
+  const maxInc = units === "lb" ? 50 : 25;
+  const inc = rule.increment > 0 && rule.increment <= maxInc ? rule.increment : prev.increment;
+  const step = rule.roundStep > 0 && rule.roundStep <= maxInc ? rule.roundStep : prev.roundStep;
+  let repMin = clamp(rule.repMin, 1, 100, true);
+  let repMax = clamp(rule.repMax, 1, 100, true);
+  if (repMin != null && repMax != null && repMin > repMax) [repMin, repMax] = [repMax, repMin];
+  return {
+    ...rule,
+    increment: inc,
+    roundStep: step,
+    repMin,
+    repMax,
+    targetReps: clamp(rule.targetReps, 1, 100, true),
+    targetRpe: clamp(rule.targetRpe, 5, 10),
+    backoffPct: clamp(rule.backoffPct, 0.3, 1),
+  };
+}
+
+/** Move a rule's increment and rounding to the other unit, as a plate-friendly number (2.5 kg -> 5 lb). */
+export function convertRuleUnits(rule: RuleConfig, from: Units, to: Units): RuleConfig {
+  if (from === to) return rule;
+  const conv = (v: number) => {
+    const x = to === "lb" ? v * 2.20462 : v / 2.20462;
+    const step = to === "lb" ? 2.5 : 1.25;
+    return Math.max(step, Math.round(x / step) * step);
+  };
+  return { ...rule, increment: conv(rule.increment), roundStep: conv(rule.roundStep) };
+}

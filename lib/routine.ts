@@ -118,7 +118,8 @@ export function applyEdits(routine: Routine, edits: ExerciseEdit[]): Routine {
     if (!target || target.exercise_template_id !== e.exercise_template_id) {
       // The routine changed since: find the same copy of this exercise (left stays left).
       const copies = next.exercises.filter((x) => x.exercise_template_id === e.exercise_template_id);
-      target = (copies[e.occurrence ?? 0] ?? copies[0]) as RoutineExercise;
+      // If that copy is gone (one side of a pair deleted), skip rather than write onto the other side.
+      target = copies[e.occurrence ?? 0] as RoutineExercise;
     }
     if (!target) continue;
     target.sets = e.sets.map((s) => ({ ...s }));

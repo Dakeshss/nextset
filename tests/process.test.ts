@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HevyClient } from "../lib/hevy";
 import { approveChange, buildRoutineRules, processWorkout, refreshRoutines, setRoutineStatus, syncUser, undoChange } from "../lib/process";
 import { getRules, listChanges, MemoryKV, saveUser, setKV, updateRules, type UserRecord } from "../lib/store";
@@ -24,11 +24,21 @@ class FakeHevy {
     if (!r) throw Object.assign(new Error("404"), { status: 404 });
     return structuredClone(r);
   }
+  /** Throw before ("before") or after ("after") the write lands, once, to simulate a crash. */
+  crash: "before" | "after" | null = null;
   async putRoutine(id: string, body: any) {
+    if (this.crash === "before") {
+      this.crash = null;
+      throw new Error("function killed");
+    }
     this.puts.push({ id, body });
     const cur = this.routines.get(id)!;
     if (body.routine.exercises.some((e: any) => "notes" in e)) throw new Error("400: exercise notes is deprecated, use pinned_notes");
     this.routines.set(id, { ...cur, title: body.routine.title, exercises: body.routine.exercises.map((e: any, index: number) => ({ ...e, index, title: cur.exercises[index]?.title })) });
+    if (this.crash === "after") {
+      this.crash = null;
+      throw new Error("function killed after the write");
+    }
     return this.routines.get(id)!;
   }
   async getTemplate(id: string) {
@@ -286,5 +296,89 @@ describe("new routines in Hevy", () => {
     expect((await getRules("U1")).routines.R2).toBeUndefined();
     const { getUser } = await import("../lib/store");
     expect((await getUser("U1"))!.otherRoutines).toEqual([{ id: "R2", title: "Arms" }]);
+  });
+});
+
+
+describe("interrupted runs", () => {
+  const benchKg = () => hevy.routines.get("R1")!.exercises[0].sets.filter((x) => x.type === "normal").map((x) => x.weight_kg);
+  const later = (min: number) => vi.setSystemTime(Date.now() + min * 60_000);
+  afterEach(() => vi.useRealTimers());
+
+  for (const when of ["before", "after"] as const) {
+    it(`a run killed ${when} the Hevy write is finished once, never twice`, async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      await manage();
+      hevy.workouts.set("W1", workout("W1", [12, 12, 12], [5, 5, 5, 5, 5]));
+      hevy.crash = when;
+      await expect(processWorkout("U1", "W1", client())).rejects.toThrow();
+      // Hevy retries straight away: still claimed, so ignored.
+      expect((await processWorkout("U1", "W1", client())).status).toBe("duplicate");
+      later(4);
+      const r = await processWorkout("U1", "W1", client());
+      expect(r.reason).toBe("finished an interrupted run");
+      expect(benchKg()).toEqual([62.5, 62.5, 62.5]); // up once, not twice
+      expect(hevy.puts).toHaveLength(1);
+      const c = (await listChanges("U1", 5))[0];
+      expect(c.status).toBe("applied");
+      const squat = Object.values((await getRules("U1")).routines.R1.exercises).find((e) => e.templateId === "SQUAT")!;
+      expect(squat.state).toEqual({ fails: 0 });
+      // And after that it's done for good.
+      later(10);
+      expect((await processWorkout("U1", "W1", client())).status).toBe("duplicate");
+    });
+  }
+
+  it("a failure before anything is recorded lets the retry start fresh", async () => {
+    await manage();
+    hevy.workouts.set("W1", workout("W1", [12, 12, 12], [5, 5, 5, 5, 5]));
+    const real = hevy.getRoutine.bind(hevy);
+    let first = true;
+    hevy.getRoutine = async (id: string) => {
+      if (first) {
+        first = false;
+        throw new Error("Hevy 503");
+      }
+      return real(id);
+    };
+    await expect(processWorkout("U1", "W1", client())).rejects.toThrow();
+    expect((await processWorkout("U1", "W1", client())).status).toBe("applied");
+    expect(benchKg()).toEqual([62.5, 62.5, 62.5]);
+  });
+});
+
+describe("guard against bad jumps", () => {
+  it("won't write a typo'd increment to Hevy", async () => {
+    await manage();
+    await updateRules("U1", (r) => {
+      for (const e of Object.values(r.routines.R1.exercises)) if (e.templateId === "BENCH") e.rule.increment = 25;
+    });
+    hevy.workouts.set("W1", workout("W1", [12, 12, 12], [5, 5, 5, 5, 4]));
+    await processWorkout("U1", "W1", client());
+    const c = (await listChanges("U1", 5))[0];
+    const bench = c.items.find((i) => i.templateId === "BENCH")!;
+    expect(bench.changed).toBe(false);
+    expect(bench.reason).toMatch(/looks wrong/);
+    expect(hevy.routines.get("R1")!.exercises[0].sets[1].weight_kg).toBe(60);
+  });
+});
+
+describe("hourly catch-up at scale", () => {
+  it("stops inside its time budget and carries on from there next run", async () => {
+    vi.resetModules();
+    const store = await import("../lib/store");
+    store.setKV(new store.MemoryKV());
+    for (let i = 0; i < 50; i++) await store.saveUser({ userId: `u${String(i).padStart(3, "0")}`, username: "x", profilePic: null, tokens: "t", units: "kg", askFirst: false, connectedAt: "2026-12-01T00:00:00Z", setupDone: true, disconnected: true });
+    const { runSync } = await import("../lib/sync");
+    let t = 0;
+    const clock = () => (t += 1000); // every check costs 1 s of the 22 s budget
+    const first = await runSync(clock);
+    expect(first.visited).toBeGreaterThan(0);
+    expect(first.visited).toBeLessThan(50);
+    const cursor = (await store.getKV().get<{ next: number }>("sync/cursor"))!.value.next;
+    expect(cursor).toBe(first.visited);
+    t = 0;
+    const second = await runSync(clock);
+    expect((await store.getKV().get<{ next: number }>("sync/cursor"))!.value.next).toBe((cursor + second.visited) % 50);
   });
 });

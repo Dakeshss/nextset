@@ -222,3 +222,28 @@ describe("doubleRangeFor", () => {
     expect(doubleRangeFor({ kind: "double", increment: 2.5, roundStep: 2.5, repMin: 8, repMax: 12 })).toEqual({ repMin: 8, repMax: 12 });
   });
 });
+
+describe("sanitizeRule", () => {
+  it("rejects typos and impossible values", async () => {
+    const { sanitizeRule } = await import("../lib/rules/guess");
+    const prev = { kind: "double" as const, increment: 2.5, roundStep: 2.5, repMin: 8, repMax: 12 };
+    const r = sanitizeRule({ kind: "double", increment: 250, roundStep: -1, repMin: 15, repMax: 6, targetRpe: 14, backoffPct: 9 }, prev, "kg");
+    expect(r.increment).toBe(2.5);
+    expect(r.roundStep).toBe(2.5);
+    expect([r.repMin, r.repMax]).toEqual([6, 15]);
+    expect(r.targetRpe).toBe(10);
+    expect(r.backoffPct).toBe(1);
+    expect(sanitizeRule({ ...prev, increment: 0 }, prev, "kg").increment).toBe(2.5);
+    expect(sanitizeRule({ ...prev, increment: 5 }, prev, "kg").increment).toBe(5);
+  });
+});
+
+describe("convertRuleUnits", () => {
+  it("converts increments to plate-friendly numbers and keeps the rest", async () => {
+    const { convertRuleUnits } = await import("../lib/rules/guess");
+    const r = { kind: "double" as const, increment: 2.5, roundStep: 2.5, repMin: 6, repMax: 10 };
+    expect(convertRuleUnits(r, "kg", "lb")).toEqual({ ...r, increment: 5, roundStep: 5 });
+    expect(convertRuleUnits({ ...r, increment: 5, roundStep: 5 }, "lb", "kg")).toEqual({ ...r, increment: 2.5, roundStep: 2.5 });
+    expect(convertRuleUnits(r, "kg", "kg")).toBe(r);
+  });
+});

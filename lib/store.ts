@@ -31,14 +31,20 @@ export class MemoryKV implements KV {
   }
 }
 
+/** Every storage request gives up after 8 s instead of hanging until the function is killed. */
+const timedFetch: typeof fetch = (input, init) => fetch(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(8_000) });
+
 class BlobsKV implements KV {
-  private storePromise = import("@netlify/blobs").then(({ getStore }) => getStore({ name: "nextset", consistency: "strong" }));
-  // Netlify Blobs' GET on a missing key can hang in Netlify Functions, while
-  // HEAD (getMetadata) answers at once, so check that the key exists first.
+  private storePromise = import("@netlify/blobs").then(({ getStore }) => getStore({ name: "nextset", consistency: "strong", fetch: timedFetch }));
+  // Netlify Blobs' GET on a missing key can hang, while HEAD (getMetadata)
+  // answers at once. Send both together: one round trip when the key exists,
+  // and an immediate null when it doesn't (the GET then times out on its own).
   async get<T>(key: string) {
     const s = await this.storePromise;
+    const full = s.getWithMetadata(key, { type: "json" }).catch(() => undefined);
     if (!(await s.getMetadata(key))) return null;
-    const r = await s.getWithMetadata(key, { type: "json" });
+    let r = await full;
+    if (r === undefined) r = await s.getWithMetadata(key, { type: "json" }); // the parallel GET failed: try once more
     return r ? { value: r.data as T, etag: r.etag } : null;
   }
   async set(key: string, value: unknown, opts?: { onlyIfNew?: boolean; onlyIfMatch?: string }) {
@@ -81,6 +87,8 @@ export interface UserRecord {
   connectedAt: string;
   lastSyncAt?: string;
   routinesRefreshedAt?: string;
+  /** Bumped to sign out every device. */
+  sessionVersion?: number;
   /** Routines in Hevy that NextSet isn't set up for, from the last refresh. */
   otherRoutines?: Array<{ id: string; title: string }>;
   setupDone?: boolean;
@@ -129,7 +137,7 @@ export interface ChangeItem {
   heldForSide?: boolean;
 }
 
-export type ChangeStatus = "applied" | "pending" | "undone" | "rejected" | "nochange" | "error";
+export type ChangeStatus = "applied" | "applying" | "pending" | "undone" | "rejected" | "nochange" | "error";
 
 export interface ChangeRecord {
   id: string; // sortable: ISO time + random
@@ -156,7 +164,24 @@ export const keys = {
   versions: (u: string) => `versions/${u}/`,
   template: (u: string, t: string) => `templates/${u}/${t}`,
   templates: (u: string) => `templates/${u}/`,
+  history: (u: string) => `history/${u}`,
 };
+
+/** Changes kept in the per-user history read by the dashboard and Progress page. */
+export const HISTORY_CAP = 300;
+
+interface HistoryDoc {
+  v: 1;
+  changes: ChangeRecord[]; // newest first, without edits, sets trimmed
+}
+
+const trimSets = (sets: RoutineSet[]) =>
+  sets.map((x) => ({ type: x.type, weight_kg: x.weight_kg ?? null, reps: x.reps ?? null, ...(x.rep_range ? { rep_range: x.rep_range } : {}) }));
+
+/** What the history keeps of a change: everything the pages show, nothing they don't. */
+function forHistory(c: ChangeRecord): ChangeRecord {
+  return { ...c, edits: [], items: c.items.map((i) => ({ ...i, before: trimSets(i.before), after: trimSets(i.after) })) };
+}
 
 export async function getUser(userId: string) {
   return (await getKV().get<UserRecord>(keys.user(userId)))?.value ?? null;
@@ -198,25 +223,64 @@ export async function updateRules(userId: string, fn: (r: RulesRecord) => void):
   for (let i = 0; i < 5; i++) {
     const cur = await kvs.get<RulesRecord>(keys.rules(userId));
     const value = cur?.value ?? { routines: {} };
+    const before = JSON.stringify(value);
     fn(value);
+    if (cur && JSON.stringify(value) === before) return value; // nothing changed: skip the write
     const ok = cur ? await kvs.set(keys.rules(userId), value, { onlyIfMatch: cur.etag }) : await kvs.set(keys.rules(userId), value, { onlyIfNew: true });
     if (ok) return value;
   }
   throw new Error("Could not save rules after 5 tries");
 }
 
+/**
+ * Save a change: the full record (for approve and undo) plus its entry in the
+ * user's history, so pages read one document instead of one per change.
+ */
 export async function saveChange(c: ChangeRecord) {
   await getKV().set(keys.change(c.userId, c.id), c);
+  await updateHistory(c.userId, (list) => {
+    const i = list.findIndex((x) => x.id === c.id);
+    if (i >= 0) list[i] = forHistory(c);
+    else list.push(forHistory(c));
+  });
+}
+
+async function updateHistory(userId: string, fn: (list: ChangeRecord[]) => void) {
+  const kvs = getKV();
+  for (let i = 0; i < 8; i++) {
+    const cur = await kvs.get<HistoryDoc>(keys.history(userId));
+    const list = cur ? cur.value.changes : await rebuildHistoryList(userId);
+    fn(list);
+    list.sort((a, b) => b.id.localeCompare(a.id));
+    const value: HistoryDoc = { v: 1, changes: list.slice(0, HISTORY_CAP) };
+    const ok = cur ? await kvs.set(keys.history(userId), value, { onlyIfMatch: cur.etag }) : await kvs.set(keys.history(userId), value, { onlyIfNew: true });
+    if (ok) return;
+  }
+  throw new Error("Could not update history");
+}
+
+/** One-off for users from before the history document: read their change records once. */
+async function rebuildHistoryList(userId: string): Promise<ChangeRecord[]> {
+  const ks = (await getKV().list(keys.changes(userId))).reverse().slice(0, HISTORY_CAP);
+  const out: ChangeRecord[] = [];
+  for (let i = 0; i < ks.length; i += 20) {
+    const batch = await Promise.all(ks.slice(i, i + 20).map((k) => getKV().get<ChangeRecord>(k)));
+    for (const b of batch) if (b) out.push(forHistory(b.value));
+  }
+  return out;
 }
 
 export async function getChange(userId: string, id: string) {
   return (await getKV().get<ChangeRecord>(keys.change(userId, id)))?.value ?? null;
 }
 
+/** The newest changes, from the history document (one read). Records here have no edits: use getChange for those. */
 export async function listChanges(userId: string, limit = 30): Promise<ChangeRecord[]> {
-  const ks = (await getKV().list(keys.changes(userId))).reverse().slice(0, limit);
-  const out = await Promise.all(ks.map((k) => getKV().get<ChangeRecord>(k)));
-  return out.filter((x): x is { value: ChangeRecord; etag?: string } => !!x).map((x) => x.value);
+  const cur = await getKV().get<HistoryDoc>(keys.history(userId));
+  if (cur) return cur.value.changes.slice(0, limit);
+  const list = await rebuildHistoryList(userId);
+  if (list.length) await getKV().set(keys.history(userId), { v: 1, changes: list } satisfies HistoryDoc, { onlyIfNew: true });
+  return list.slice(0, limit);
 }
 
 export async function saveVersion(userId: string, changeId: string, routine: Routine) {
@@ -233,6 +297,7 @@ export async function deleteUserData(userId: string) {
   const all = [
     keys.user(userId),
     keys.rules(userId),
+    keys.history(userId),
     ...(await k.list(keys.changes(userId))),
     ...(await k.list(keys.versions(userId))),
     ...(await k.list(keys.templates(userId))),

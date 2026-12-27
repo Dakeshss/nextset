@@ -7,14 +7,16 @@ import type { Routine } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-export default async function Setup() {
+export default async function Setup({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const saveFailed = (await searchParams).error === "hevy";
   const user = await requireUser();
   let routines: Routine[] = [];
   let error: string | null = null;
   try {
     routines = await new HevyClient(user.userId).listRoutines();
   } catch (e) {
-    error = (e as Error).message;
+    console.error("setup page: list routines", e);
+    error = "hevy";
   }
   const rules = await getRules(user.userId);
 
@@ -25,7 +27,8 @@ export default async function Setup() {
         <h1 style={{ fontSize: "2rem" }}>Hi {user.username}, pick your routines</h1>
         <p className="muted">NextSet only touches the routines you tick. You can change rules for each exercise afterwards.</p>
       </div>
-      {error && <div className="notice err">Couldn&apos;t load your routines from Hevy: {error}</div>}
+      {saveFailed && <div className="notice err">Couldn&apos;t reach Hevy to save your setup. Nothing was changed; please try again in a minute.</div>}
+      {error && <div className="notice err">Couldn&apos;t load your routines from Hevy just now. Refresh the page in a minute.</div>}
       <form action={saveSetup} className="stack">
         <div className="card stack">
           <h3>Units</h3>
