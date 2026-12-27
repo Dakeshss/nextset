@@ -1,6 +1,6 @@
 import { randomId } from "./crypto";
 import { HevyClient } from "./hevy";
-import { applyEdits, occurrenceOf, pairExercises, toPutBody, type ExerciseEdit } from "./routine";
+import { applyEdits, BADGE, noteList, occurrenceOf, pairExercises, plainTitle, toPutBody, withBadge, type ExerciseEdit } from "./routine";
 import { progress } from "./rules/engine";
 import { guessRule } from "./rules/guess";
 import { isStalled } from "./rules/stall";
@@ -33,7 +33,7 @@ export async function buildRoutineRules(client: HevyClient, routine: Routine, ex
     const template = await client.getTemplate(ex.exercise_template_id);
     exercises[k] = { title: ex.title ?? template?.title ?? "Exercise", templateId: ex.exercise_template_id, index, rule: guessRule(ex, template, units), state: {} };
   }
-  return { routineId: routine.id, title: routine.title, enabled: existing?.enabled ?? true, exercises };
+  return { routineId: routine.id, title: plainTitle(routine.title), enabled: existing?.enabled ?? true, exercises };
 }
 
 export type ProcessResult = { status: "duplicate" | "skipped" | "nochange" | "applied" | "pending"; changeId?: string; reason?: string };
@@ -85,7 +85,7 @@ export async function processWorkout(userId: string, workoutId: string, client =
     // Rule state moves with the session, whether or not the edit is approved.
     await updateRules(userId, (rec) => {
       const rr = (rec.routines[routineId] ??= filled);
-      rr.title = routine.title;
+      rr.title = plainTitle(routine.title);
       for (const [k, v] of Object.entries(filled.exercises)) rr.exercises[k] ??= v;
       for (const it of items) {
         const k = exerciseKey(it.index, it.templateId);
@@ -99,9 +99,9 @@ export async function processWorkout(userId: string, workoutId: string, client =
       id: newChangeId(),
       userId,
       workoutId,
-      workoutTitle: workout.title ?? routine.title,
+      workoutTitle: plainTitle(workout.title ?? routine.title),
       routineId,
-      routineTitle: routine.title,
+      routineTitle: plainTitle(routine.title),
       createdAt: new Date().toISOString(),
       status: "nochange",
       items,
@@ -109,16 +109,20 @@ export async function processWorkout(userId: string, workoutId: string, client =
     };
     if (edits.length === 0) {
       await saveChange(change);
+      await putBadge(client, routine, BADGE.on);
       return { status: "nochange", changeId: change.id };
     }
     const ask = user.askFirst || changedItems.some((i) => filled.exercises[exerciseKey(i.index, i.templateId)]?.rule.askFirst);
     if (ask) {
       change.status = "pending";
       await saveChange(change);
+      await putBadge(client, routine, BADGE.waiting);
       return { status: "pending", changeId: change.id };
     }
     await saveVersion(userId, change.id, routine);
-    await client.putRoutine(routineId, toPutBody(applyEdits(routine, edits)));
+    const next = applyEdits(routine, edits);
+    next.title = withBadge(next.title, BADGE.on);
+    await client.putRoutine(routineId, toPutBody(next));
     change.status = "applied";
     await saveChange(change);
     return { status: "applied", changeId: change.id };
@@ -129,19 +133,50 @@ export async function processWorkout(userId: string, workoutId: string, client =
   }
 }
 
+/** Set the green/yellow badge on a routine's title. Skips the write if it's already right. Never fails the caller. */
+async function putBadge(client: HevyClient, routine: Routine, badge: string | null) {
+  const title = withBadge(routine.title, badge);
+  if (title === routine.title) return;
+  try {
+    await client.putRoutine(routine.id, toPutBody({ ...routine, title }));
+  } catch (e) {
+    console.error("badge", routine.id, e);
+  }
+}
+
+/** Show the 🟢 on routines as they're turned on, and take it off when they're turned off. */
+export async function setRoutineStatus(userId: string, routineIds: { on: string[]; off: string[] }, client = new HevyClient(userId)) {
+  for (const [ids, badge] of [[routineIds.on, BADGE.on], [routineIds.off, null]] as const) {
+    for (const id of ids) {
+      try {
+        const r = await client.getRoutine(id);
+        // Don't clear a 🟡 (changes waiting) by turning on again.
+        if (badge && withBadge(r.title, null) !== r.title) continue;
+        await putBadge(client, r, badge);
+      } catch (e) {
+        console.error("setRoutineStatus", id, e);
+      }
+    }
+  }
+}
+
 export async function approveChange(userId: string, changeId: string, client = new HevyClient(userId)) {
   const c = await getChange(userId, changeId);
   if (!c || c.status !== "pending") throw new Error("This change is not waiting for approval.");
   const routine = await client.getRoutine(c.routineId);
   await saveVersion(userId, c.id, routine);
-  await client.putRoutine(c.routineId, toPutBody(applyEdits(routine, c.edits)));
+  const next = applyEdits(routine, c.edits);
+  next.title = withBadge(next.title, BADGE.on);
+  await client.putRoutine(c.routineId, toPutBody(next));
   await saveChange({ ...c, status: "applied" });
 }
 
-export async function rejectChange(userId: string, changeId: string) {
+export async function rejectChange(userId: string, changeId: string, client = new HevyClient(userId)) {
   const c = await getChange(userId, changeId);
   if (!c || c.status !== "pending") throw new Error("This change is not waiting for approval.");
   await saveChange({ ...c, status: "rejected" });
+  const stillWaiting = (await listChanges(userId, 40)).some((x) => x.status === "pending" && x.routineId === c.routineId);
+  if (!stillWaiting) await client.getRoutine(c.routineId).then((r) => putBadge(client, r, BADGE.on)).catch(() => {});
 }
 
 /** The newest applied change for a routine is the only one that can be undone. */
@@ -161,7 +196,7 @@ export async function undoChange(userId: string, changeId: string, client = new 
   const reverse: ExerciseEdit[] = c.edits.map((e) => {
     const was = snapshot?.exercises[e.index];
     const before = c.items.find((i) => i.index === e.index && i.templateId === e.exercise_template_id)?.before ?? was?.sets ?? e.sets;
-    return { index: e.index, exercise_template_id: e.exercise_template_id, sets: before, note: was?.notes ?? null, exactNote: true, occurrence: e.occurrence };
+    return { index: e.index, exercise_template_id: e.exercise_template_id, sets: before, note: null, exactNotes: was ? noteList(was) : [], occurrence: e.occurrence };
   });
   await client.putRoutine(c.routineId, toPutBody(applyEdits(current, reverse)));
   await updateRules(userId, (rec) => {
@@ -192,7 +227,7 @@ export async function refreshRoutines(userId: string, client = new HevyClient(us
   const ids = Object.keys(current.routines);
   const all = await client.listRoutines();
   const live = new Map(all.map((r) => [r.id, r]));
-  const otherRoutines = all.filter((r) => !current.routines[r.id]).map((r) => ({ id: r.id, title: r.title }));
+  const otherRoutines = all.filter((r) => !current.routines[r.id]).map((r) => ({ id: r.id, title: plainTitle(r.title) }));
   const built: RoutineRules[] = [];
   const gone = new Set<string>();
   for (const id of ids) {
@@ -206,7 +241,11 @@ export async function refreshRoutines(userId: string, client = new HevyClient(us
         continue;
       }
     }
-    if (r) built.push(await buildRoutineRules(client, r, current.routines[id], user.units));
+    if (r) {
+      built.push(await buildRoutineRules(client, r, current.routines[id], user.units));
+      // First time we see a managed routine without its 🟢, add it.
+      if (current.routines[id].enabled && withBadge(r.title, null) === r.title) await putBadge(client, r, BADGE.on);
+    }
   }
   let removed = 0;
   await updateRules(userId, (rec) => {

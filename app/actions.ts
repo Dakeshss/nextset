@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { HevyClient } from "@/lib/hevy";
-import { approveChange, buildRoutineRules, refreshRoutines, rejectChange, syncUser, undoChange } from "@/lib/process";
+import { approveChange, buildRoutineRules, refreshRoutines, rejectChange, setRoutineStatus, syncUser, undoChange } from "@/lib/process";
 import { clearSession, requireUser } from "@/lib/session";
 import { deleteUserData, getRules, patchUser, updateRules, type RoutineRules } from "@/lib/store";
 import type { RuleConfig, RuleKind, Units } from "@/lib/types";
@@ -38,6 +38,7 @@ export async function saveSetup(form: FormData) {
     for (const rr of built) rec.routines[rr.routineId] = rr;
   });
   await patchUser(user.userId, { units, askFirst, setupDone: true });
+  await setRoutineStatus(user.userId, { on: built.filter((r) => r.enabled).map((r) => r.routineId), off: built.filter((r) => !r.enabled).map((r) => r.routineId) }, client);
   revalidatePath("/dashboard");
   redirect("/dashboard?welcome=1");
 }
@@ -45,9 +46,11 @@ export async function saveSetup(form: FormData) {
 export async function saveRoutineRules(form: FormData) {
   const user = await requireUser();
   const routineId = String(form.get("routineId"));
-  await updateRules(user.userId, (rec) => {
+  let wasOn: boolean | undefined;
+  const rec = await updateRules(user.userId, (rec) => {
     const rr = rec.routines[routineId];
     if (!rr) return;
+    wasOn = rr.enabled;
     rr.enabled = form.get("enabled") === "on";
     for (const [k, er] of Object.entries(rr.exercises)) {
       const p = (f: string) => form.get(`${k}__${f}`);
@@ -73,6 +76,8 @@ export async function saveRoutineRules(form: FormData) {
       if (kindChanged) er.state = {};
     }
   });
+  const nowOn = rec.routines[routineId]?.enabled;
+  if (wasOn !== undefined && nowOn !== wasOn) await setRoutineStatus(user.userId, nowOn ? { on: [routineId], off: [] } : { on: [], off: [routineId] });
   revalidatePath("/dashboard");
   redirect(`/routines/${routineId}?saved=1`);
 }
@@ -80,9 +85,11 @@ export async function saveRoutineRules(form: FormData) {
 export async function toggleRoutine(form: FormData) {
   const user = await requireUser();
   const id = String(form.get("routineId"));
-  await updateRules(user.userId, (rec) => {
+  const rec = await updateRules(user.userId, (rec) => {
     if (rec.routines[id]) rec.routines[id].enabled = !rec.routines[id].enabled;
   });
+  const on = rec.routines[id]?.enabled;
+  await setRoutineStatus(user.userId, on ? { on: [id], off: [] } : { on: [], off: [id] });
   revalidatePath("/dashboard");
 }
 
@@ -143,6 +150,9 @@ export async function signOut() {
 
 export async function deleteEverything() {
   const user = await requireUser();
+  // Take NextSet's status line off the routines before forgetting them.
+  const ids = Object.keys((await getRules(user.userId)).routines);
+  await setRoutineStatus(user.userId, { on: [], off: ids }).catch(() => {});
   await deleteUserData(user.userId);
   await clearSession();
   redirect("/?deleted=1");

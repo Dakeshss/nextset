@@ -1,5 +1,6 @@
 import { saveSetup } from "@/app/actions";
 import { HevyClient } from "@/lib/hevy";
+import { plainTitle } from "@/lib/routine";
 import { requireUser } from "@/lib/session";
 import { getRules } from "@/lib/store";
 import type { Routine } from "@/lib/types";
@@ -47,7 +48,7 @@ export default async function Setup() {
             <label className="check" key={r.id}>
               <input type="checkbox" name="routine" value={r.id} defaultChecked={rules.routines[r.id]?.enabled ?? true} />
               <span>
-                {r.title} <span className="muted small">· {r.exercises.length} exercises</span>
+                {plainTitle(r.title)} <span className="muted small">· {r.exercises.length} exercises</span>
               </span>
             </label>
           ))}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEdits, mergeNote, pairExercises, toPutBody } from "../lib/routine";
+import { applyEdits, mergeNote, mergeNotes, noteList, pairExercises, toPutBody } from "../lib/routine";
 import type { Routine, Workout } from "../lib/types";
 
 const routine: Routine = {
@@ -13,6 +13,19 @@ const routine: Routine = {
     { index: 3, title: "Bench again", exercise_template_id: "B", superset_id: null, rest_seconds: 120, notes: null, sets: [{ type: "normal", weight_kg: 60, reps: 10 }] },
   ],
 };
+
+describe("mergeNotes", () => {
+  it("keeps every lifter note and replaces only NextSet's", () => {
+    expect(mergeNotes(["A", "NextSet: old", "B"], "new")).toEqual(["A", "B", "NextSet: new"]);
+    expect(mergeNotes(["A\nNextSet: legacy"], "new")).toEqual(["A", "NextSet: new"]);
+    expect(mergeNotes(["NextSet: old"], null)).toEqual([]);
+  });
+  it("reads pinned_notes, falling back to the old notes string", () => {
+    expect(noteList({ pinned_notes: [{ content: "x" }], notes: "ignored" })).toEqual(["x"]);
+    expect(noteList({ notes: "y" })).toEqual(["y"]);
+    expect(noteList({ pinned_notes: [] , notes: "y"})).toEqual([]);
+  });
+});
 
 describe("mergeNote", () => {
   it("adds a NextSet line under the lifter's note", () => {
@@ -30,9 +43,10 @@ describe("mergeNote", () => {
 describe("toPutBody", () => {
   it("keeps every field the API accepts and drops read-only ones", () => {
     const body = toPutBody(routine);
-    expect(body.routine).not.toHaveProperty("folder_id");
+    expect(body.routine.folder_id).toBe(4); // sent back so the routine stays in its folder
     expect(body.routine.exercises).toHaveLength(4);
-    expect(body.routine.exercises[0]).toMatchObject({ exercise_template_id: "B", rest_seconds: 180, notes: "Pause reps", superset_id: null });
+    expect(body.routine.exercises[0]).toMatchObject({ exercise_template_id: "B", rest_seconds: 180, pinned_notes: [{ content: "Pause reps" }], superset_id: null });
+    expect(body.routine.exercises[0]).not.toHaveProperty("notes");
     expect(body.routine.exercises[0].sets[1]).toEqual({ type: "normal", weight_kg: 80, reps: null, distance_meters: null, duration_seconds: null, custom_metric: null, rep_range: { start: 6, end: 8 } });
     expect(body.routine.exercises[0].sets[0]).not.toHaveProperty("rep_range");
   });
@@ -56,7 +70,7 @@ describe("applyEdits", () => {
   it("changes only the edited exercise and leaves the original untouched", () => {
     const next = applyEdits(routine, [{ index: 0, exercise_template_id: "B", sets: [{ type: "normal", weight_kg: 82.5, rep_range: { start: 6, end: 8 } }], note: "Next: 82.5 kg" }]);
     expect(next.exercises[0].sets[0].weight_kg).toBe(82.5);
-    expect(next.exercises[0].notes).toBe("Pause reps\nNextSet: Next: 82.5 kg");
+    expect(noteList(next.exercises[0])).toEqual(["Pause reps", "NextSet: Next: 82.5 kg"]);
     expect(next.exercises[1]).toEqual(routine.exercises[1]);
     expect(routine.exercises[0].sets[1].weight_kg).toBe(80);
   });

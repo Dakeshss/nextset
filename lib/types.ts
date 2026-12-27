@@ -22,7 +22,9 @@ export interface RoutineExercise {
   index?: number;
   title?: string;
   rest_seconds?: number | null;
+  /** Deprecated by Hevy in favour of pinned_notes; still read as a fallback. */
   notes?: string | null;
+  pinned_notes?: Array<{ id?: string; content: string; created_at?: string }> | null;
   exercise_template_id: string;
   superset_id?: number | null;
   supersets_id?: number | null; // legacy spelling seen in some responses

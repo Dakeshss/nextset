@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { HevyClient } from "../lib/hevy";
-import { approveChange, buildRoutineRules, processWorkout, refreshRoutines, syncUser, undoChange } from "../lib/process";
+import { approveChange, buildRoutineRules, processWorkout, refreshRoutines, setRoutineStatus, syncUser, undoChange } from "../lib/process";
 import { getRules, listChanges, MemoryKV, saveUser, setKV, updateRules, type UserRecord } from "../lib/store";
 import type { ExerciseTemplate, Routine, Workout } from "../lib/types";
 
@@ -27,6 +27,7 @@ class FakeHevy {
   async putRoutine(id: string, body: any) {
     this.puts.push({ id, body });
     const cur = this.routines.get(id)!;
+    if (body.routine.exercises.some((e: any) => "notes" in e)) throw new Error("400: exercise notes is deprecated, use pinned_notes");
     this.routines.set(id, { ...cur, title: body.routine.title, exercises: body.routine.exercises.map((e: any, index: number) => ({ ...e, index, title: cur.exercises[index]?.title })) });
     return this.routines.get(id)!;
   }
@@ -48,7 +49,7 @@ const routine = (): Routine => ({
   id: "R1",
   title: "Full body A",
   exercises: [
-    { index: 0, title: "Bench Press (Barbell)", exercise_template_id: "BENCH", superset_id: null, rest_seconds: 180, notes: "Elbows tucked", sets: [{ type: "warmup", weight_kg: 40, reps: 8 }, ...Array.from({ length: 3 }, () => ({ type: "normal", weight_kg: 60, reps: null, rep_range: { start: 8, end: 12 } }))] },
+    { index: 0, title: "Bench Press (Barbell)", exercise_template_id: "BENCH", superset_id: null, rest_seconds: 180, notes: "Elbows tucked", pinned_notes: [{ id: "n1", content: "Elbows tucked" }, { id: "n2", content: "Slow eccentric" }], sets: [{ type: "warmup", weight_kg: 40, reps: 8 }, ...Array.from({ length: 3 }, () => ({ type: "normal", weight_kg: 60, reps: null, rep_range: { start: 8, end: 12 } }))] },
     { index: 1, title: "Squat (Barbell)", exercise_template_id: "SQUAT", superset_id: null, rest_seconds: 180, notes: null, sets: Array.from({ length: 5 }, () => ({ type: "normal", weight_kg: 100, reps: 5 })) },
     { index: 2, title: "Plank", exercise_template_id: "PLANK", superset_id: null, rest_seconds: 60, notes: null, sets: [{ type: "normal", duration_seconds: 60 }] },
   ],
@@ -95,7 +96,9 @@ describe("processWorkout", () => {
     const ex = hevy.puts[0].body.routine.exercises;
     expect(ex[0].sets[0]).toMatchObject({ type: "warmup", weight_kg: 40 });
     expect(ex[0].sets[1]).toMatchObject({ weight_kg: 62.5, rep_range: { start: 8, end: 12 } });
-    expect(ex[0].notes).toMatch(/^Elbows tucked\nNextSet: /);
+    expect(ex[0].pinned_notes.map((n: any) => n.content)).toEqual(["Elbows tucked", "Slow eccentric", expect.stringMatching(/^NextSet: /)]);
+    expect(hevy.puts[0].body.routine.title).toBe("Full body A 🟢");
+    expect(hevy.puts[0].body.routine).not.toHaveProperty("notes");
     expect(ex[1].sets.every((s: any) => s.weight_kg === 105)).toBe(true); // lower body +5
     expect(ex[2].sets[0]).toMatchObject({ duration_seconds: 60 });
     expect(ex[0].rest_seconds).toBe(180);
@@ -115,11 +118,23 @@ describe("processWorkout", () => {
     expect(hevy.puts).toHaveLength(0);
   });
 
-  it("records a no-change session without writing", async () => {
+  it("records a no-change session, touching only the status line", async () => {
     await manage();
+    const before = structuredClone(hevy.routines.get("R1")!);
     hevy.workouts.set("W1", workout("W1", [10, 10, 9], [5, 5, 5, 5, 4]));
     expect((await processWorkout("U1", "W1", client())).status).toBe("nochange");
-    expect(hevy.puts).toHaveLength(0);
+    expect(hevy.puts).toHaveLength(1);
+    const put = hevy.puts[0].body.routine;
+    expect(put.title).toBe("Full body A 🟢");
+    put.exercises.forEach((e: any, i: number) => {
+      expect(e.sets.map((x: any) => x.weight_kg ?? null)).toEqual(before.exercises[i].sets.map((x) => x.weight_kg ?? null));
+      expect(e.pinned_notes.map((n: any) => n.content)).toEqual((before.exercises[i].pinned_notes ?? []).map((n) => n.content));
+    });
+    // Already green: turning on again doesn't write.
+    await setRoutineStatus("U1", { on: ["R1"], off: [] }, client());
+    expect(hevy.puts).toHaveLength(1);
+    await setRoutineStatus("U1", { on: [], off: ["R1"] }, client());
+    expect(hevy.puts[1].body.routine.title).toBe("Full body A");
     const rules = await getRules("U1");
     expect(rules.routines.R1.exercises["1:SQUAT"].state.fails).toBe(1);
   });
@@ -139,9 +154,12 @@ describe("ask me first, approve and undo", () => {
     hevy.workouts.set("W1", workout("W1", [12, 12, 12], [5, 5, 5, 5, 5]));
     const r = await processWorkout("U1", "W1", client());
     expect(r.status).toBe("pending");
-    expect(hevy.puts).toHaveLength(0);
+    expect(hevy.puts).toHaveLength(1); // status line only
+    expect(hevy.puts[0].body.routine.title).toBe("Full body A 🟡");
+    expect(hevy.puts[0].body.routine.exercises[0].sets[1].weight_kg).toBe(60);
     await approveChange("U1", r.changeId!, client());
-    expect(hevy.puts).toHaveLength(1);
+    expect(hevy.puts).toHaveLength(2);
+    expect(hevy.puts[1].body.routine.title).toBe("Full body A 🟢");
     expect((await listChanges("U1"))[0].status).toBe("applied");
   });
 
@@ -155,7 +173,7 @@ describe("ask me first, approve and undo", () => {
     const last = hevy.puts.at(-1)!.body.routine;
     expect(last.title).toBe("Full body A (renamed)");
     expect(last.exercises[0].sets[1].weight_kg).toBe(60);
-    expect(last.exercises[0].notes).toBe("Elbows tucked");
+    expect(last.exercises[0].pinned_notes.map((n: any) => n.content)).toEqual(["Elbows tucked", "Slow eccentric"]);
     expect(last.exercises[1].sets[0].weight_kg).toBe(100);
     const rules = await getRules("U1");
     expect(rules.routines.R1.exercises["1:SQUAT"].state).toEqual({});
@@ -181,7 +199,7 @@ describe("syncUser", () => {
     hevy.workouts.set("NEW", fresh);
     hevy.events = [{ type: "updated", workout: fresh }, { type: "updated", workout: old }];
     expect((await syncUser("U1", client())).processed).toBe(1);
-    expect(hevy.puts).toHaveLength(1);
+    expect(hevy.puts.filter((p) => p.body.routine.exercises.some((e: any) => e.pinned_notes?.some((n: any) => n.content.startsWith("NextSet:"))))).toHaveLength(1);
   });
 });
 
@@ -237,8 +255,26 @@ describe("left/right pairs", () => {
     const ex = hevy.puts.at(-1)!.body.routine.exercises;
     expect(ex[0].sets[0].weight_kg).toBeGreaterThan(30);
     expect(ex[1].sets[0].weight_kg).toBe(ex[0].sets[0].weight_kg);
-    expect(ex[0].notes).toMatch(/NextSet: \(left\)/);
-    expect(ex[1].notes).toMatch(/NextSet: \(right\)/);
+    expect(ex[0].pinned_notes.at(-1).content).toMatch(/NextSet: \(left\)/);
+    expect(ex[1].pinned_notes.at(-1).content).toMatch(/NextSet: \(right\)/);
+  });
+});
+
+describe("green light in Hevy", () => {
+  it("badges the title without touching the name, and swaps cleanly", async () => {
+    const { withBadge, plainTitle } = await import("../lib/routine");
+    expect(withBadge("Upper", "🟢")).toBe("Upper 🟢");
+    expect(withBadge("Upper 🟢", "🟡")).toBe("Upper 🟡");
+    expect(withBadge("Upper 🟡 🟢", null)).toBe("Upper");
+    expect(plainTitle("Arms at home workout 🏋️ 🟢")).toBe("Arms at home workout 🏋️");
+  });
+  it("refresh adds the badge once to managed routines", async () => {
+    await manage();
+    await refreshRoutines("U1", client());
+    expect(hevy.puts.map((p) => p.body.routine.title)).toEqual(["Full body A 🟢"]);
+    await refreshRoutines("U1", client());
+    expect(hevy.puts).toHaveLength(1);
+    expect((await getRules("U1")).routines.R1.title).toBe("Full body A");
   });
 });
 

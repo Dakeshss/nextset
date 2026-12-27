@@ -10,9 +10,9 @@ const state = {
   routine: {
     id: "R1", title: "Push A", folder_id: null,
     exercises: [
-      { index: 0, title: "Bench Press (Barbell)", exercise_template_id: "BENCH", superset_id: null, rest_seconds: 180, notes: "Elbows tucked",
+      { index: 0, title: "Bench Press (Barbell)", exercise_template_id: "BENCH", superset_id: null, rest_seconds: 180, pinned_notes: [{ id: "n1", content: "Elbows tucked" }],
         sets: [{ index: 0, type: "warmup", weight_kg: 40, reps: 8 }, ...[1, 2, 3].map((i) => ({ index: i, type: "normal", weight_kg: 60, reps: null, rep_range: { start: 8, end: 12 } }))] },
-      { index: 1, title: "Overhead Press (Barbell)", exercise_template_id: "OHP", superset_id: null, rest_seconds: 120, notes: null,
+      { index: 1, title: "Overhead Press (Barbell)", exercise_template_id: "OHP", superset_id: null, rest_seconds: 120, pinned_notes: [],
         sets: [1, 2, 3].map((i) => ({ index: i, type: "normal", weight_kg: 40, reps: 5 })) },
     ],
   },
@@ -50,7 +50,7 @@ http.createServer(async (req, res) => {
   if (url.pathname === "/_state") return json(res, 200, state);
   if (url.pathname === "/_add") {
     // Simulate the user adding an exercise to the routine in the Hevy app.
-    state.routine.exercises.push({ index: state.routine.exercises.length, title: "Triceps Pushdown (Cable)", exercise_template_id: "PUSHDOWN", superset_id: null, rest_seconds: 90, notes: null,
+    state.routine.exercises.push({ index: state.routine.exercises.length, title: "Triceps Pushdown (Cable)", exercise_template_id: "PUSHDOWN", superset_id: null, rest_seconds: 90, pinned_notes: [],
       sets: [1, 2, 3].map((i) => ({ index: i, type: "normal", weight_kg: 25, reps: null, rep_range: { start: 10, end: 15 } })) });
     return json(res, 200, { ok: true });
   }
@@ -76,7 +76,9 @@ http.createServer(async (req, res) => {
   if (url.pathname === "/v1/routines" && req.method === "GET") return json(res, 200, { page: 1, page_count: 1, routines: [state.routine] });
   if (url.pathname === "/v1/routines/R1" && req.method === "GET") return json(res, 200, { routine: state.routine });
   if (url.pathname === "/v1/routines/R1" && req.method === "PUT") {
-    const b = JSON.parse(body); state.puts.push(b);
+    const b = JSON.parse(body);
+    if (b.routine.exercises.some((e) => "notes" in e)) return json(res, 400, { error: "exercise notes is deprecated; send pinned_notes" });
+    state.puts.push(b);
     state.routine = { ...state.routine, title: b.routine.title, exercises: b.routine.exercises.map((e, i) => ({ ...e, index: i, title: state.routine.exercises[i]?.title })) };
     return json(res, 200, { routine: [state.routine] });
   }

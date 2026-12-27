@@ -17,7 +17,8 @@ Long-time Hevy users keep asking for the same thing: progression on *their own* 
 - **Hands-off:** runs on Hevy's workout webhook, so you never need to open NextSet after setup.
 - **Six rules:** double progression, linear, RPE target, top set + back-offs, GZCLP (T1/T2), and hold.
 - **Real plates:** rounds to 2.5 kg or 5 lb on barbells, 2 kg dumbbells, and 5 kg jumps for lower-body barbell lifts. Everything is adjustable, in kg or lb.
-- **Explains itself:** each change adds a `NextSet:` line to the exercise note, such as *"Did 12, 12, 12 at 60 kg (range 8-12). Next: 62.5 kg."* Your own notes stay as they are.
+- **Green light in Hevy:** every routine NextSet manages gets a 🟢 at the end of its name in your Hevy routine list, so you can see it's on without leaving the app. It turns 🟡 when a change is waiting for your OK, and comes off when you turn NextSet off.
+- **Explains itself:** each change adds a `NextSet:` note to the exercise (as a Hevy pinned note), such as *"Did 12, 12, 12 at 60 kg (range 8-12). Next: 62.5 kg."* Your own notes stay as they are.
 - **You're in control:** a feed shows before and after for every change. Undo puts back exactly what NextSet changed and keeps edits you made in Hevy since. With "ask me first", every change waits for your approval.
 - **Single-arm and single-leg tracking (Hevy can't do this):** add an exercise twice to a routine and NextSet treats the copies as left and right. Each side progresses on its own reps, they can be kept at the same weight (the stronger side waits for the weaker one), and the Progress page shows the gap between them. Sides can also be set by hand.
 - **Progress page:** for every exercise, how often you beat your last session (more weight, or more reps at the same weight), a dated timeline, a target-weight chart, best estimated 1RM, streaks and stall warnings. A public example is at [/demo](https://nextset-hevy.netlify.app/demo).
@@ -52,8 +53,8 @@ Long-time Hevy users keep asking for the same thing: progression on *their own* 
 - Next.js 15 (App Router, server actions) on Netlify
 - Netlify Blobs for storage (no database to set up). Tokens are encrypted with AES-256-GCM.
 - A scheduled Netlify Function (`netlify/functions/sync.mts`) runs hourly as a catch-up
-- 62 tests with Vitest: every rule in kg and lb, routine field preservation, duplicate webhooks, ask-first, undo, sync, routine refresh, left/right pairs and progress stats
-- A 24-check browser test (`scripts/e2e.mjs`) runs the whole flow against a mock Hevy
+- 70 tests with Vitest: every rule in kg and lb, routine field preservation, duplicate webhooks, ask-first, undo, sync, routine refresh, left/right pairs and progress stats
+- A 26-check browser test (`scripts/e2e.mjs`) runs the whole flow against a mock Hevy
 
 ```bash
 npm install
@@ -73,7 +74,7 @@ node scripts/mock-hevy.mjs &
 npm run build && npm start
 # open http://localhost:3000, connect, pick "Push A", then fire a workout:
 curl "http://localhost:4010/_fire?w=W1"
-# or run the full browser test (24 checks: connect, setup, webhook, edit routine in Hevy, progress, undo):
+# or run the full browser test (26 checks: connect, setup, webhook, notes kept, green light, edit routine in Hevy, progress, undo):
 npm i --no-save puppeteer-core && node scripts/e2e.mjs
 ```
 

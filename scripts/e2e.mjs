@@ -36,8 +36,13 @@ try {
   check("webhook accepted", f1.status === 200, JSON.stringify(f1));
   check("bench target raised in Hevy to 62.5", (await routineSets("BENCH")).every((s) => s.weight_kg === 62.5));
   check("OHP held at 40 after a miss", (await routineSets("OHP")).every((s) => s.weight_kg === 40));
-  check("note written to Hevy routine", /NextSet:/.test((await get("/_state")).routine.exercises[0].notes));
-  check("duplicate webhook ignored", ((await fire("W1")), (await get("/_state")).puts.length === 1));
+  const st1 = (await get("/_state")).routine;
+  check("NextSet note added, lifter's note kept", JSON.stringify(st1.exercises[0].pinned_notes.map((n) => n.content).slice(0, 1)) === '["Elbows tucked"]' && /^NextSet:/.test(st1.exercises[0].pinned_notes.at(-1).content));
+  check("green light on routine title in Hevy", st1.title === "Push A 🟢", st1.title);
+  check("dashboard shows title without badge", !(await (await fetch(APP + "/demo")).text()).includes("Push A 🟢"));
+  const putsBefore = (await get("/_state")).puts.length;
+  await fire("W1");
+  check("duplicate webhook ignored", (await get("/_state")).puts.length === putsBefore);
   await page.goto(APP + "/dashboard", { waitUntil: "networkidle0" });
   t = await text();
   check("dashboard shows the change", t.includes("62.5"));

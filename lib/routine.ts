@@ -1,6 +1,41 @@
 import type { Routine, RoutineExercise, RoutineSet, Workout, WorkoutExercise } from "./types";
 
 export const NOTE_PREFIX = "NextSet:";
+/**
+ * The "green light" in the Hevy app: a badge at the end of each managed
+ * routine's title. Hevy doesn't return routine notes over the API, so the
+ * title is the one place NextSet can show its status without risking the
+ * lifter's own text.
+ */
+export const BADGE = { on: "🟢", waiting: "🟡" } as const;
+const BADGE_RE = /(\s*(🟢|🟡))+\s*$/u;
+
+export function withBadge(title: string, badge: string | null): string {
+  const base = title.replace(BADGE_RE, "").trimEnd();
+  return badge ? `${base} ${badge}` : base;
+}
+
+export const plainTitle = (title: string | null | undefined) => withBadge(title ?? "", null);
+
+/** An exercise's notes as a list. Hevy now uses pinned_notes; older data has a single notes string. */
+export function noteList(e: Pick<RoutineExercise, "notes" | "pinned_notes">): string[] {
+  if (Array.isArray(e.pinned_notes)) return e.pinned_notes.map((n) => n.content).filter((c) => c != null);
+  return e.notes ? [e.notes] : [];
+}
+
+/** Replace NextSet's own note in the list, keeping every note of the lifter's exactly as it was. */
+export function mergeNotes(list: string[], line: string | null): string[] {
+  const kept = list
+    .map((n) =>
+      n
+        .split("\n")
+        .filter((l) => !l.trim().startsWith(NOTE_PREFIX))
+        .join("\n")
+        .trimEnd(),
+    )
+    .filter((n) => n.trim() !== "");
+  return line ? [...kept, `${NOTE_PREFIX} ${line}`] : kept;
+}
 
 /** Replace NextSet's own line in a note, keeping the lifter's text. */
 export function mergeNote(existing: string | null | undefined, line: string | null): string | null {
@@ -31,12 +66,13 @@ export function toPutBody(r: Routine) {
   return {
     routine: {
       title: r.title,
-      ...(r.notes != null ? { notes: r.notes } : {}),
+      // Leaving folder_id out could move the routine to "My Routines", so send back what Hevy gave us.
+      ...(r.folder_id !== undefined ? { folder_id: r.folder_id } : {}),
       exercises: r.exercises.map((e) => ({
         exercise_template_id: e.exercise_template_id,
         superset_id: e.superset_id ?? e.supersets_id ?? null,
         rest_seconds: e.rest_seconds ?? null,
-        notes: e.notes ?? null,
+        pinned_notes: noteList(e).map((content) => ({ content })),
         sets: e.sets.map(cleanSet),
       })),
     },
@@ -62,8 +98,8 @@ export interface ExerciseEdit {
   exercise_template_id: string;
   sets: RoutineSet[];
   note: string | null;
-  /** Set the note exactly (used by undo) instead of merging a NextSet line. */
-  exactNote?: boolean;
+  /** Set the notes exactly (used by undo) instead of merging a NextSet note. */
+  exactNotes?: string[];
   /** Which copy of this exercise it was (0 = first), for routines that list it twice. */
   occurrence?: number;
 }
@@ -86,7 +122,8 @@ export function applyEdits(routine: Routine, edits: ExerciseEdit[]): Routine {
     }
     if (!target) continue;
     target.sets = e.sets.map((s) => ({ ...s }));
-    target.notes = e.exactNote ? e.note : mergeNote(target.notes, e.note);
+    target.pinned_notes = (e.exactNotes ?? mergeNotes(noteList(target), e.note)).map((content) => ({ content }));
+    delete target.notes;
   }
   return next;
 }
