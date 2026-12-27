@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HevyClient } from "../lib/hevy";
-import { approveChange, buildRoutineRules, processWorkout, refreshRoutines, setRoutineStatus, syncUser, undoChange } from "../lib/process";
+import { approveChange, buildRoutineRules, processWorkout, redoChange, refreshRoutines, setRoutineStatus, syncUser, undoChange } from "../lib/process";
 import { getRules, listChanges, MemoryKV, saveUser, setKV, updateRules, type UserRecord } from "../lib/store";
 import type { ExerciseTemplate, Routine, Workout } from "../lib/types";
 
@@ -380,5 +380,26 @@ describe("hourly catch-up at scale", () => {
     t = 0;
     const second = await runSync(clock);
     expect((await store.getKV().get<{ next: number }>("sync/cursor"))!.value.next).toBe((cursor + second.visited) % 50);
+  });
+});
+
+describe("redo after fixing a rule", () => {
+  it("undo, change the range, redo: Hevy ends up as if the rule had been right", async () => {
+    await manage();
+    hevy.workouts.set("W1", workout("W1", [12, 12, 12], [5, 5, 5, 5, 5]));
+    const first = await processWorkout("U1", "W1", client());
+    expect(first.status).toBe("applied");
+    await undoChange("U1", first.changeId!, client());
+    // Range was wrong: should have been 10-15, so 12s don't earn the jump.
+    await updateRules("U1", (r) => {
+      for (const e of Object.values(r.routines.R1.exercises)) if (e.templateId === "BENCH") Object.assign(e.rule, { repMin: 10, repMax: 15 });
+    });
+    const again = await redoChange("U1", first.changeId!, client());
+    expect(again.status).toBe("applied"); // squat still progresses
+    const bench = hevy.routines.get("R1")!.exercises[0].sets.filter((x) => x.type === "normal");
+    expect(bench.map((x) => x.weight_kg)).toEqual([60, 60, 60]);
+    const list = await listChanges("U1", 5);
+    expect(list.filter((c) => c.workoutId === "W1" && c.status === "applied")).toHaveLength(1);
+    await expect(redoChange("U1", first.changeId!, client())).rejects.toThrow();
   });
 });

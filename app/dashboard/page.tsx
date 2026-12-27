@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { approve, deleteEverything, refreshNow, reject, saveSettings, signOut, signOutEverywhere, syncNow, toggleRoutine, undo, useDoubleProgression } from "@/app/actions";
+import LocalTime from "@/app/components/LocalTime";
+import { approve, deleteEverything, refreshNow, reject, saveSettings, signOut, signOutEverywhere, syncNow, toggleRoutine, undo, redo, useDoubleProgression } from "@/app/actions";
 import { refreshRoutines } from "@/lib/process";
-import { summarizeSets, when } from "@/lib/format";
+import { summarizeSets } from "@/lib/format";
 import { canUndo } from "@/lib/process";
 import { RULE_LABELS } from "@/lib/rules/guess";
 import { requireUser } from "@/lib/session";
@@ -30,7 +31,7 @@ const DASH_ERRORS: Record<string, string> = {
   action: "Something went wrong talking to Hevy. Nothing was changed; please try again.",
 };
 
-function ChangeCard({ c, units, undoable }: { c: ChangeRecord; units: Units; undoable: boolean }) {
+function ChangeCard({ c, units, undoable, redoable }: { c: ChangeRecord; units: Units; undoable: boolean; redoable: boolean }) {
   const shown = [...c.items].sort((a, b) => Number(b.changed) - Number(a.changed));
   return (
     <div className="card">
@@ -38,7 +39,7 @@ function ChangeCard({ c, units, undoable }: { c: ChangeRecord; units: Units; und
         <div>
           <h3 style={{ margin: 0 }}>{c.workoutTitle}</h3>
           <div className="muted small">
-            {when(c.createdAt)} · {c.routineTitle}
+            <LocalTime iso={c.createdAt} /> · {c.routineTitle}
           </div>
         </div>
         <span className={`pill ${c.status}`}>{STATUS[c.status]}</span>
@@ -71,6 +72,14 @@ function ChangeCard({ c, units, undoable }: { c: ChangeRecord; units: Units; und
           </form>
         </div>
       )}
+      {redoable && (
+        <div className="actions">
+          <form action={redo}>
+            <input type="hidden" name="changeId" value={c.id} />
+            <button className="btn small">Redo with current rules</button>
+          </form>
+        </div>
+      )}
       {undoable && (
         <div className="actions">
           <form action={undo}>
@@ -96,6 +105,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const rest = changes.filter((c) => c.status !== "pending");
   const undoable = new Set<string>();
   for (const c of changes) if (await canUndo(user.userId, c, changes)) undoable.add(c.id);
+  // An undone change can be redone only if nothing newer happened to that routine.
+  const redoable = new Set(changes.filter((c) => c.status === "undone" && changes.find((x) => x.routineId === c.routineId)?.id === c.id).map((c) => c.id));
 
   return (
     <div className="stack">
@@ -148,7 +159,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <section className="stack" style={{ marginTop: 28 }}>
           <h2>Waiting for you</h2>
           {pending.map((c) => (
-            <ChangeCard key={c.id} c={c} units={user.units} undoable={false} />
+            <ChangeCard key={c.id} c={c} units={user.units} undoable={false} redoable={false} />
           ))}
         </section>
       )}
@@ -161,7 +172,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           </div>
         )}
         {rest.map((c) => (
-          <ChangeCard key={c.id} c={c} units={user.units} undoable={undoable.has(c.id)} />
+          <ChangeCard key={c.id} c={c} units={user.units} undoable={undoable.has(c.id)} redoable={redoable.has(c.id)} />
         ))}
       </section>
 

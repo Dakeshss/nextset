@@ -17,7 +17,9 @@ export function guessRule(ex: RoutineExercise, template: ExerciseTemplate | unde
   if (first?.rep_range?.start != null && first.rep_range.end != null) {
     return { kind: "double", increment, roundStep, repMin: first.rep_range.start, repMax: first.rep_range.end };
   }
-  return { kind: "linear", increment, roundStep, targetReps: first?.reps ?? 5 };
+  // No reps set in the routine: a rep range is the safest default (a made-up fixed target isn't).
+  if (first?.reps == null) return { kind: "double", increment, roundStep, repMin: 8, repMax: 12 };
+  return { kind: "linear", increment, roundStep, targetReps: first.reps };
 }
 
 export const RULE_LABELS: Record<RuleConfig["kind"], string> = {
@@ -32,7 +34,8 @@ export const RULE_LABELS: Record<RuleConfig["kind"], string> = {
 /** Default double-progression range from a fixed rep target: 8 reps becomes 6-10. */
 export function doubleRangeFor(rule: RuleConfig): { repMin: number; repMax: number } {
   if (rule.repMin != null && rule.repMax != null) return { repMin: rule.repMin, repMax: rule.repMax };
-  const t = rule.targetReps ?? 8;
+  if (rule.targetReps == null) return { repMin: 8, repMax: 12 };
+  const t = rule.targetReps;
   const repMin = Math.max(3, t - 2);
   return { repMin, repMax: repMin + 4 };
 }

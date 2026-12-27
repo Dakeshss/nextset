@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { HevyClient } from "@/lib/hevy";
-import { approveChange, buildRoutineRules, refreshRoutines, rejectChange, setRoutineStatus, syncUser, undoChange } from "@/lib/process";
+import { approveChange, buildRoutineRules, redoChange, refreshRoutines, rejectChange, setRoutineStatus, syncUser, undoChange } from "@/lib/process";
 import { convertRuleUnits, doubleRangeFor, sanitizeRule } from "@/lib/rules/guess";
 import { clearSession, requireUser } from "@/lib/session";
 import { deleteUserData, getRules, patchUser, updateRules, type RoutineRules } from "@/lib/store";
@@ -148,6 +148,12 @@ export async function reject(form: FormData) {
 }
 export async function undo(form: FormData) {
   await changeAction(form, (u, id) => undoChange(u, id));
+}
+
+export async function redo(form: FormData) {
+  await changeAction(form, async (u, id) => {
+    await redoChange(u, id);
+  });
 }
 
 export async function syncNow() {

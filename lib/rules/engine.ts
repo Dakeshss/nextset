@@ -87,7 +87,9 @@ function doubleProgression(c: Ctx): ProgressResult {
   const did = `Did ${repsList(c.perf)} at ${w(c, c.base)} (range ${min}-${max}).`;
   if (allTop) {
     const kg = round(c, c.base + inc(c));
-    return result(c, setWorkingWeight(c.routine.sets, kg, min), `${did} Top of the range on every set. Next: ${w(c, kg)} for ${min}+ reps.`, { ...c.state, fails: 0 });
+    // Write the range itself into Hevy, so the set shows "8-12" rather than a bare "8".
+    const sets = setWorkingWeight(c.routine.sets, kg, min).map((s) => (isWorking(s) && !s.rep_range ? { ...s, rep_range: { start: min, end: max } } : s));
+    return result(c, sets, `${did} Top of the range on every set. Next: ${w(c, kg)}, aim for ${min}-${max} reps.`, { ...c.state, fails: 0 });
   }
   if (anyBelow) return deloadOrCount(c, `${did} Below ${min} reps.`, 2);
   return hold(c, `${did} Keep ${w(c, c.base)} until every set reaches ${max}.`, { ...c.state, fails: 0 });

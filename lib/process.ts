@@ -263,6 +263,21 @@ export async function canUndo(userId: string, c: ChangeRecord, recent?: ChangeRe
   return newest?.id === c.id;
 }
 
+/**
+ * Run an undone workout again with the rules as they are now (e.g. after
+ * fixing a rep range). Only for the newest change to its routine, so it can't
+ * replay an old session over newer progress.
+ */
+export async function redoChange(userId: string, changeId: string, client = new HevyClient(userId)) {
+  const c = await getChange(userId, changeId);
+  if (!c || c.status !== "undone") throw new Error("Only an undone change can be redone.");
+  const newest = (await listChanges(userId, 60)).find((x) => x.routineId === c.routineId);
+  if (newest?.id !== c.id) throw new Error("Only the latest change to a routine can be redone.");
+  await saveChange({ ...c, status: "rejected", error: "redone" });
+  await getKV().delete(keys.processed(userId, c.workoutId));
+  return processWorkout(userId, c.workoutId, client);
+}
+
 export async function undoChange(userId: string, changeId: string, client = new HevyClient(userId)) {
   const c = await getChange(userId, changeId);
   if (!c || !(await canUndo(userId, c))) throw new Error("Only the latest change to a routine can be undone.");

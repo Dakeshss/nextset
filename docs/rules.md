@@ -13,7 +13,7 @@ Pick a rule per exercise on its Rules page. Weights round to what you can actual
 | 1 | 3 × 6-10 @ 70 kg | 8, 7, 6 | Did 8, 7, 6 at 70 kg (range 6-10). Keep 70 kg until every set reaches 10. | 3 × 6-10 @ 70 kg |
 | 2 | 3 × 6-10 @ 70 kg | 9, 8, 7 | Did 9, 8, 7 at 70 kg (range 6-10). Keep 70 kg until every set reaches 10. | 3 × 6-10 @ 70 kg |
 | 3 | 3 × 6-10 @ 70 kg | 10, 10, 9 | Did 10, 10, 9 at 70 kg (range 6-10). Keep 70 kg until every set reaches 10. | 3 × 6-10 @ 70 kg |
-| 4 | 3 × 6-10 @ 70 kg | 10, 10, 10 | Did 10, 10, 10 at 70 kg (range 6-10). Top of the range on every set. Next: 72.5 kg for 6+ reps. | 3 × 6-10 @ 72.5 kg |
+| 4 | 3 × 6-10 @ 70 kg | 10, 10, 10 | Did 10, 10, 10 at 70 kg (range 6-10). Top of the range on every set. Next: 72.5 kg, aim for 6-10 reps. | 3 × 6-10 @ 72.5 kg |
 | 5 | 3 × 6-10 @ 72.5 kg | 7, 6, 6 | Did 7, 6, 6 at 72.5 kg (range 6-10). Keep 72.5 kg until every set reaches 10. | 3 × 6-10 @ 72.5 kg |
 | 6 | 3 × 6-10 @ 72.5 kg | 5, 5, 4 | Did 5, 5, 4 at 72.5 kg (range 6-10). Below 6 reps. Holding 72.5 kg (miss 1 of 2). | 3 × 6-10 @ 72.5 kg |
 | 7 | 3 × 6-10 @ 72.5 kg | 5, 4, 4 | Did 5, 4, 4 at 72.5 kg (range 6-10). Below 6 reps. Missed 2 sessions in a row, so deload 10% to 65 kg. | 3 × 6-10 @ 65 kg |
@@ -88,4 +88,4 @@ Hevy has no left/right split, so add the exercise **twice** to the routine: Next
 | Left did | Right did | Left note | Right note | Next (left / right) |
 |---|---|---|---|---|
 | 12, 12, 12 | 11, 10, 10 | Did 12, 12, 12 at 10 kg (range 8-12). Top of the range on every set. Earned 12 kg, but staying at 10 kg until your right side gets there too. | Did 11, 10, 10 at 10 kg (range 8-12). Keep 10 kg until every set reaches 12. | 3 × 8-12 @ 10 kg / 3 × 8-12 @ 10 kg |
-| 12, 12, 12 | 12, 12, 12 | Did 12, 12, 12 at 10 kg (range 8-12). Top of the range on every set. Next: 12 kg for 8+ reps. | Did 12, 12, 12 at 10 kg (range 8-12). Top of the range on every set. Next: 12 kg for 8+ reps. | 3 × 8-12 @ 12 kg / 3 × 8-12 @ 12 kg |
+| 12, 12, 12 | 12, 12, 12 | Did 12, 12, 12 at 10 kg (range 8-12). Top of the range on every set. Next: 12 kg, aim for 8-12 reps. | Did 12, 12, 12 at 10 kg (range 8-12). Top of the range on every set. Next: 12 kg, aim for 8-12 reps. | 3 × 8-12 @ 12 kg / 3 × 8-12 @ 12 kg |
