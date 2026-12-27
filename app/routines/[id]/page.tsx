@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { saveRoutineRules } from "@/app/actions";
+import { refreshRoutines } from "@/lib/process";
 import { RULE_LABELS } from "@/lib/rules/guess";
 import { requireUser } from "@/lib/session";
 import { getRules } from "@/lib/store";
@@ -14,6 +15,7 @@ export default async function RoutineRulesPage({ params, searchParams }: { param
   const { id } = await params;
   const sp = await searchParams;
   const user = await requireUser();
+  if (!sp.saved) await refreshRoutines(user.userId, undefined, 30_000).catch((e) => console.error("refreshRoutines", e));
   const rr = (await getRules(user.userId)).routines[id];
   if (!rr) notFound();
   const entries = Object.entries(rr.exercises).sort((a, b) => a[1].index - b[1].index);

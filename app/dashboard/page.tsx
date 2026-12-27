@@ -75,9 +75,8 @@ function ChangeCard({ c, units, undoable }: { c: ChangeRecord; units: Units; und
 export default async function Dashboard({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
   const user = await requireUser();
-  // Pick up edits made to routines in Hevy, at most every 5 minutes.
-  const stale = !user.routinesRefreshedAt || Date.now() - Date.parse(user.routinesRefreshedAt) > 5 * 60_000;
-  if (stale) await refreshRoutines(user.userId).catch((e) => console.error("refreshRoutines", e));
+  // Pick up edits made to routines in Hevy on every visit (30 s guard against double loads).
+  if (!sp.refreshed) await refreshRoutines(user.userId, undefined, 30_000).catch((e) => console.error("refreshRoutines", e));
   const [rules, changes] = await Promise.all([getRules(user.userId), listChanges(user.userId, 40)]);
   const routines = Object.values(rules.routines).sort((a, b) => a.title.localeCompare(b.title));
   const applied = changes.filter((c) => c.status === "applied").reduce((n, c) => n + c.items.filter((i) => i.changed).length, 0);

@@ -69,6 +69,8 @@ node scripts/mock-hevy.mjs &
 npm run build && npm start
 # open http://localhost:3000, connect, pick "Push A", then fire a workout:
 curl "http://localhost:4010/_fire?w=W1"
+# or run the full browser test (24 checks: connect, setup, webhook, edit routine in Hevy, progress, undo):
+npm i --no-save puppeteer-core && node scripts/e2e.mjs
 ```
 
 ## Deploy your own

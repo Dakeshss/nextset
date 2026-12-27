@@ -180,9 +180,10 @@ export async function undoChange(userId: string, changeId: string, client = new 
  * removed, reordered or renamed there show up here. Rules and progress for
  * exercises that are still in the routine are kept.
  */
-export async function refreshRoutines(userId: string, client = new HevyClient(userId)) {
+export async function refreshRoutines(userId: string, client = new HevyClient(userId), minAgeMs = 0) {
   const user = await getUser(userId);
   if (!user || user.disconnected) return { updated: 0, removed: 0 };
+  if (minAgeMs && user.routinesRefreshedAt && Date.now() - Date.parse(user.routinesRefreshedAt) < minAgeMs) return { updated: 0, removed: 0 };
   const current = await getRules(userId);
   const ids = Object.keys(current.routines);
   if (!ids.length) return { updated: 0, removed: 0 };

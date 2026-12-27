@@ -26,6 +26,7 @@ const state = {
 };
 const templates = {
   BENCH: { id: "BENCH", title: "Bench Press (Barbell)", type: "weight_reps", equipment: "barbell", primary_muscle_group: "chest" },
+  PUSHDOWN: { id: "PUSHDOWN", title: "Triceps Pushdown (Cable)", type: "weight_reps", equipment: "machine", primary_muscle_group: "triceps" },
   OHP: { id: "OHP", title: "Overhead Press (Barbell)", type: "weight_reps", equipment: "barbell", primary_muscle_group: "shoulders" },
 };
 let tokenN = 0;
@@ -47,6 +48,24 @@ http.createServer(async (req, res) => {
     return json(res, 200, { access_token: `tok${tokenN}`, refresh_token: `ref${tokenN}`, expires_in: 3600, token_type: "Bearer", user_id: "U-TEST", username: "test_lifter", profile_pic: null });
   }
   if (url.pathname === "/_state") return json(res, 200, state);
+  if (url.pathname === "/_add") {
+    // Simulate the user adding an exercise to the routine in the Hevy app.
+    state.routine.exercises.push({ index: state.routine.exercises.length, title: "Triceps Pushdown (Cable)", exercise_template_id: "PUSHDOWN", superset_id: null, rest_seconds: 90, notes: null,
+      sets: [1, 2, 3].map((i) => ({ index: i, type: "normal", weight_kg: 25, reps: null, rep_range: { start: 10, end: 15 } })) });
+    return json(res, 200, { ok: true });
+  }
+  if (url.pathname === "/_set") {
+    // Replace the routine's exercise list (simulates removing/reordering in the Hevy app).
+    state.routine.exercises = JSON.parse(body).map((e, i) => ({ ...e, index: i }));
+    return json(res, 200, { ok: true });
+  }
+  if (url.pathname === "/_workout") {
+    // Log another session at whatever the routine says now, hitting `reps` on every set.
+    const id = url.searchParams.get("id"); const reps = Number(url.searchParams.get("reps") || 12);
+    state.workouts[id] = { id, title: "Push A", routine_id: "R1", created_at: new Date().toISOString(),
+      exercises: state.routine.exercises.map((e) => ({ exercise_template_id: e.exercise_template_id, sets: e.sets.map((x) => ({ type: x.type, weight_kg: x.weight_kg, reps: x.type === "warmup" ? x.reps : reps })) })) };
+    return json(res, 200, { ok: true });
+  }
   if (url.pathname === "/_fire") {
     const payload = JSON.stringify({ type: "workout.created", workoutId: url.searchParams.get("w") || "W1", userId: "U-TEST" });
     const sig = "sha256=" + createHmac("sha256", SECRET).update(payload).digest("hex");
