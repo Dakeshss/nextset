@@ -10,7 +10,7 @@ async function probe(label: string, fn: () => Promise<unknown>) {
   const t = Date.now();
   try {
     const v = await within(fn(), 6000, label);
-    return { label, ok: true, ms: Date.now() - t, result: v === null ? "null" : typeof v };
+    return { label, ok: true, ms: Date.now() - t, result: v === null ? "null" : typeof v === "string" ? v : typeof v };
   } catch (e) {
     return { label, ok: false, ms: Date.now() - t, error: (e as Error).message };
   }
@@ -36,6 +36,21 @@ export async function GET(req: Request) {
       await probe("strong get missing", () => strong.get(`health/missing-${Date.now()}`, { type: "json" })),
       await probe("eventual get missing", () => eventual.get(`health/missing-${Date.now()}`, { type: "json" })),
       await probe("strong getMetadata missing", () => strong.getMetadata(`health/missing-${Date.now()}`)),
+      await probe("KV delete missing", () => kv.delete(`health/missing-${Date.now()}`)),
+      await probe("KV onlyIfNew on existing", async () => {
+        const k = `health/dup-${Date.now()}`;
+        await kv.set(k, { a: 1 });
+        const second = await kv.set(k, { a: 2 }, { onlyIfNew: true });
+        await kv.delete(k);
+        return second ? "wrote twice (bad)" : "refused second write (good)";
+      }),
+      await probe("KV onlyIfMatch stale", async () => {
+        const k = `health/etag-${Date.now()}`;
+        await kv.set(k, { a: 1 });
+        const ok = await kv.set(k, { a: 2 }, { onlyIfMatch: '"stale-etag"' });
+        await kv.delete(k);
+        return ok ? "accepted stale etag (bad)" : "refused stale etag (good)";
+      }),
     );
   }
   return NextResponse.json(out);

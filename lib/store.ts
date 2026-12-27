@@ -33,8 +33,11 @@ export class MemoryKV implements KV {
 
 class BlobsKV implements KV {
   private storePromise = import("@netlify/blobs").then(({ getStore }) => getStore({ name: "nextset", consistency: "strong" }));
+  // Netlify Blobs' GET on a missing key can hang in Netlify Functions, while
+  // HEAD (getMetadata) answers at once, so check that the key exists first.
   async get<T>(key: string) {
     const s = await this.storePromise;
+    if (!(await s.getMetadata(key))) return null;
     const r = await s.getWithMetadata(key, { type: "json" });
     return r ? { value: r.data as T, etag: r.etag } : null;
   }
@@ -46,6 +49,7 @@ class BlobsKV implements KV {
   }
   async delete(key: string) {
     const s = await this.storePromise;
+    if (!(await s.getMetadata(key))) return;
     await s.delete(key);
   }
   async list(prefix: string) {
