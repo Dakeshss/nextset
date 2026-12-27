@@ -17,8 +17,11 @@ export async function GET(req: NextRequest) {
   if (!code || !state || !expected || !safeEqual(state, expected)) return back("Sign-in expired. Please try again.");
 
   try {
+    const t0 = Date.now();
     const t = await exchangeCode(code);
+    console.log("oauth: token exchange ok", Date.now() - t0, "ms");
     const existing = await getUser(t.user_id);
+    console.log("oauth: user read ok", Date.now() - t0, "ms");
     await saveUser({
       userId: t.user_id,
       username: t.username ?? existing?.username ?? "lifter",
@@ -31,6 +34,7 @@ export async function GET(req: NextRequest) {
       setupDone: existing?.setupDone ?? false,
       disconnected: false,
     });
+    console.log("oauth: user saved", Date.now() - t0, "ms");
     const res = NextResponse.redirect(`${config.appUrl}${existing?.setupDone ? "/dashboard" : "/setup"}`);
     res.cookies.set(sessionCookie(t.user_id));
     res.cookies.delete("ns_oauth_state");

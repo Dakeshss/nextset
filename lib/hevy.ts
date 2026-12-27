@@ -35,6 +35,7 @@ export function openTokens(box: string): Tokens {
 async function tokenRequest(params: Record<string, string>): Promise<TokenResponse> {
   const res = await fetch(config.hevyToken, {
     method: "POST",
+    signal: AbortSignal.timeout(10_000),
     headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
     body: new URLSearchParams({ ...params, client_id: config.clientId, client_secret: config.clientSecret }),
   });
@@ -80,6 +81,7 @@ export class HevyClient {
   private async call<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
     const token = this.token ?? (await getAccessToken(this.userId));
     const res = await fetch(`${config.hevyApi}${path}`, {
+      signal: AbortSignal.timeout(10_000),
       ...init,
       headers: { Authorization: `Bearer ${token}`, Accept: "application/json", ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
     });

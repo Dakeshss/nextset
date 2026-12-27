@@ -57,7 +57,8 @@ class BlobsKV implements KV {
 
 let kv: KV | null = null;
 export function getKV(): KV {
-  if (!kv) kv = process.env.NETLIFY || process.env.NETLIFY_BLOBS_CONTEXT ? new BlobsKV() : new MemoryKV();
+  // Netlify Blobs everywhere except local runs that opt into memory storage.
+  if (!kv) kv = process.env.NEXTSET_MEMORY_KV === "1" ? new MemoryKV() : new BlobsKV();
   return kv;
 }
 export function setKV(k: KV) {

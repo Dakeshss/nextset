@@ -62,7 +62,7 @@ npm run build
 `scripts/mock-hevy.mjs` stands in for Hevy's OAuth and API:
 
 ```bash
-export HEVY_CLIENT_ID=test HEVY_CLIENT_SECRET=test-secret SESSION_SECRET=$(openssl rand -hex 32) \
+export NEXTSET_MEMORY_KV=1 HEVY_CLIENT_ID=test HEVY_CLIENT_SECRET=test-secret SESSION_SECRET=$(openssl rand -hex 32) \
   APP_URL=http://localhost:3000 HEVY_API_URL=http://localhost:4010 \
   HEVY_TOKEN_URL=http://localhost:4010/api/token HEVY_AUTHORIZE_URL=http://localhost:4010/oauth/authorize
 node scripts/mock-hevy.mjs &
