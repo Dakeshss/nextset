@@ -59,7 +59,7 @@ export async function processWorkout(userId: string, workoutId: string, client =
       const er = filled.exercises[exerciseKey(index, routineEx.exercise_template_id)];
       if (!er) continue;
       const r = progress(routineEx, done, er.rule, er.state, user.units);
-      const item: ChangeItem = { index, templateId: er.templateId, title: er.title, ruleKind: er.rule.kind, changed: r.changed, before: routineEx.sets, after: r.sets, reason: r.reason, prevState: er.state, nextState: r.state };
+      const item: ChangeItem = { index, templateId: er.templateId, title: er.title, ruleKind: er.rule.kind, changed: r.changed, before: routineEx.sets, after: r.sets, reason: r.reason, prevState: er.state, nextState: r.state, done: done.sets.filter((x) => !x.type || x.type === "normal" || x.type === "failure").filter((x) => x.reps != null).map((x) => ({ weight_kg: x.weight_kg ?? null, reps: x.reps ?? null, rpe: x.rpe ?? null })) };
       const raised = r.changed && (r.sets.find((s) => s.type !== "warmup")?.weight_kg ?? 0) > (routineEx.sets.find((s) => s.type !== "warmup")?.weight_kg ?? 0);
       if (er.rule.kind !== "hold" && !raised && historyCalls < 4) {
         historyCalls++;

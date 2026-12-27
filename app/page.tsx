@@ -43,7 +43,12 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
                 Connect Hevy
               </a>
             )}
-            <span className="muted small">Free · No Hevy Pro needed · About 60 seconds to set up</span>
+            <Link className="btn big" href="/demo">
+              See an example
+            </Link>
+          </div>
+          <div className="muted small" style={{ marginTop: 10 }}>
+            Free · No Hevy Pro needed · About 60 seconds to set up
           </div>
         </div>
         <div className="phone" aria-label="Example of an updated Hevy routine">

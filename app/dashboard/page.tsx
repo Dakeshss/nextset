@@ -102,9 +102,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <h1 style={{ fontSize: "2rem", marginBottom: 4 }}>Your progress</h1>
           <div className="muted">Signed in as {user.username}</div>
         </div>
-        <form action={syncNow}>
-          <button className="btn small">Sync now</button>
-        </form>
+        <div className="actions" style={{ marginTop: 0 }}>
+          <Link className="btn small" href="/progress">
+            Progress
+          </Link>
+          <form action={syncNow}>
+            <button className="btn small">Sync now</button>
+          </form>
+        </div>
       </div>
 
       <div className="grid3">

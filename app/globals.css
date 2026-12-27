@@ -91,3 +91,19 @@ table.rules td, table.rules th { padding: 10px 8px; border-bottom: 1px solid var
 table.rules th { color: var(--muted); font-weight: 500; }
 details summary { cursor: pointer; font-weight: 600; }
 details { border-bottom: 1px solid var(--line); padding: 12px 0; }
+.prog-row { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.spark { width: 100%; max-width: 300px; height: auto; flex: none; }
+.prog-facts { display: grid; gap: 2px; }
+.up { color: var(--good); }
+.down { color: var(--bad); }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
+.chip { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; font-size: 0.8rem; font-weight: 700; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); }
+.chip.o-hit { background: rgba(110, 231, 168, 0.14); border-color: rgba(110, 231, 168, 0.4); color: var(--good); }
+.chip.o-missed { background: rgba(245, 192, 96, 0.12); border-color: rgba(245, 192, 96, 0.4); color: var(--warn); }
+.chip.o-deload { background: rgba(255, 122, 122, 0.12); border-color: rgba(255, 122, 122, 0.4); color: var(--bad); }
+.chip.undone { opacity: 0.45; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
+.legend .chip { width: 20px; height: 20px; font-size: 0.72rem; margin-right: 4px; vertical-align: middle; }
+.sessions { border: 0; padding: 0; margin-top: 12px; }
+.sessions summary { color: var(--muted); font-weight: 500; }
+.sessions table { margin-top: 8px; }

@@ -115,6 +115,8 @@ export interface ChangeItem {
   stall?: string;
   prevState: RuleState;
   nextState: RuleState;
+  /** Working sets as logged (weight, reps, RPE). Older records don't have it. */
+  done?: Array<{ weight_kg: number | null; reps: number | null; rpe?: number | null }>;
 }
 
 export type ChangeStatus = "applied" | "pending" | "undone" | "rejected" | "nochange" | "error";
