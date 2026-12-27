@@ -17,7 +17,8 @@ const state = {
     ],
   },
   workouts: {
-    W1: { id: "W1", title: "Push A", routine_id: "R1", created_at: new Date().toISOString(),
+    // MOCK_DAYS_AGO=20 makes this an old workout, to test coming back after time off.
+    W1: { id: "W1", title: "Push A", routine_id: "R1", created_at: new Date(Date.now() - Number(process.env.MOCK_DAYS_AGO || 0) * 864e5).toISOString(),
       exercises: [
         { exercise_template_id: "BENCH", sets: [{ type: "warmup", weight_kg: 40, reps: 8 }, ...[12, 12, 12].map((r) => ({ type: "normal", weight_kg: 60, reps: r }))] },
         { exercise_template_id: "OHP", sets: [5, 5, 4].map((r) => ({ type: "normal", weight_kg: 40, reps: r })) },

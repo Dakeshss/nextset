@@ -60,7 +60,7 @@ function lifts(): Lift[] {
       rule: { kind: "double", increment: 2, roundStep: 2, repMin: 8, repMax: 12 },
       routine: { exercise_template_id: "demo-row", sets: sets(3, 22, null, [8, 12]) },
       reps: [],
-      capacity: (kg, i) => Math.floor(9 + 0.4 * i - 1.5 * (kg - 22)),
+      capacity: (kg, i) => Math.floor(9.4 + 0.5 * i - 1.5 * (kg - 22)),
     },
     {
       id: "demo-row-r",
@@ -70,7 +70,7 @@ function lifts(): Lift[] {
       rule: { kind: "double", increment: 2, roundStep: 2, repMin: 8, repMax: 12 },
       routine: { exercise_template_id: "demo-row", sets: sets(3, 22, null, [8, 12]) },
       reps: [],
-      capacity: (kg, i) => Math.floor(10 + 0.7 * i - 1.5 * (kg - 22)),
+      capacity: (kg, i) => Math.floor(11.8 + 0.3 * i - 1.5 * (kg - 22)),
     },
   ];
 }

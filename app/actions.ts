@@ -133,7 +133,7 @@ export async function toggleRoutine(form: FormData) {
 
 export async function saveSettings(form: FormData) {
   const user = await requireUser();
-  await patchUser(user.userId, { askFirst: form.get("askFirst") === "on" });
+  await patchUser(user.userId, { askFirst: form.get("askFirst") === "on", comeback: form.get("comeback") === "on" });
   revalidatePath("/dashboard");
 }
 

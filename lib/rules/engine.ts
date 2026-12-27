@@ -16,6 +16,8 @@ function performedWorking(ex: WorkoutExercise): WorkoutSet[] {
   return workingSets(ex.sets).filter((s) => s.reps != null);
 }
 
+const totalReps = (sets: WorkoutSet[]) => sets.reduce((n, s) => n + (s.reps ?? 0), 0);
+
 function repsList(sets: WorkoutSet[]): string {
   return sets.map((s) => s.reps).join(", ");
 }
@@ -85,6 +87,35 @@ function round(c: Ctx, kg: number): number {
 }
 const w = (c: Ctx, kg: number) => fmt(kg, c.units);
 
+/**
+ * The next weight up. Normally one increment. While coming back from time off
+ * it goes halfway to the weight from before the break, since the lifter has
+ * already handled that weight, and never past it.
+ */
+function nextUp(c: Ctx): number {
+  const plain = round(c, c.base + inc(c));
+  const goal = c.state.comebackKg;
+  if (!goal || goal <= c.base + 0.01) return plain;
+  const want = c.base + (goal - c.base) / 2;
+  const half = c.rule.stackKg?.length ? (c.rule.stackKg.filter((s) => s > c.base + 0.01 && s <= want + 0.01).sort((a, b) => b - a)[0] ?? plain) : roundKg(want, c.rule.roundStep, c.units);
+  return Math.min(goal, Math.max(plain, half));
+}
+
+/** What to add to a note when a jump is part of a comeback. */
+function backNote(c: Ctx, kg: number): string {
+  const goal = c.state.comebackKg;
+  if (!goal || goal <= c.base + 0.01) return "";
+  return kg >= goal - 0.01 ? " That's your weight from before the break." : ` On the way back to ${w(c, goal)}.`;
+}
+
+/** " +3 reps on last time.": only when it's the same weight and the same number of sets. */
+function gained(c: Ctx): string {
+  if (c.state.lastKg !== c.base || !c.state.lastReps || c.state.lastSets !== c.perf.length) return "";
+  if (c.perf.some((s) => s.weight_kg !== c.base)) return "";
+  const more = totalReps(c.perf) - c.state.lastReps;
+  return more > 0 ? ` +${more} ${more === 1 ? "rep" : "reps"} on last time.` : "";
+}
+
 function result(c: Ctx, sets: RoutineSet[], reason: string, state: RuleState): ProgressResult {
   return { changed: !sameWeights(c.routine.sets, sets), sets, reason, state };
 }
@@ -99,7 +130,7 @@ function hold(c: Ctx, reason: string, state: RuleState = c.state): ProgressResul
  * Bad sleep or a cold shouldn't start a deload, so it isn't counted as a miss.
  */
 function isOffDay(c: Ctx): boolean {
-  const total = c.perf.reduce((n, s) => n + (s.reps ?? 0), 0);
+  const total = totalReps(c.perf);
   return c.state.lastKg === c.base && (c.state.lastReps ?? 0) > 0 && total < 0.7 * (c.state.lastReps ?? 0);
 }
 
@@ -135,11 +166,11 @@ function doubleProgression(c: Ctx): ProgressResult {
   const { min, max } = repRange(c);
   const allTop = c.perf.length >= c.plannedCount && c.perf.every((s) => (s.reps ?? 0) >= max);
   const anyBelow = c.perf.some((s) => (s.reps ?? 0) < min) || c.perf.length < c.plannedCount;
-  const did = `Did ${repsList(c.perf)} at ${w(c, c.base)} (range ${min}-${max}).`;
+  const did = `Did ${repsList(c.perf)} at ${w(c, c.base)} (range ${min}-${max}).${gained(c)}`;
   if (allTop) {
-    const kg = round(c, c.base + inc(c));
+    const kg = nextUp(c);
     const sets = withRange(c, setWorkingWeight(c.routine.sets, kg));
-    return result(c, sets, `${did} Top of the range on every set. Next: ${w(c, kg)}, aim for ${min}-${max} reps.`, { ...c.state, fails: 0 });
+    return result(c, sets, `${did} Top of the range on every set. Next: ${w(c, kg)}, aim for ${min}-${max} reps.${backNote(c, kg)}`, { ...c.state, fails: 0 });
   }
   if (anyBelow) return deloadOrCount(c, `${did} Below ${min} reps.`, 2);
   // A concrete aim for each set: one more rep than last time, up to the top of the range.
@@ -150,10 +181,10 @@ function doubleProgression(c: Ctx): ProgressResult {
 function linear(c: Ctx): ProgressResult {
   const target = c.rule.targetReps ?? workingSets(c.routine.sets)[0]?.reps ?? 5;
   const success = c.perf.length >= c.plannedCount && c.perf.every((s) => (s.reps ?? 0) >= target);
-  const did = `Did ${repsList(c.perf)} at ${w(c, c.base)} (target ${c.plannedCount}x${target}).`;
+  const did = `Did ${repsList(c.perf)} at ${w(c, c.base)} (target ${c.plannedCount}x${target}).${gained(c)}`;
   if (success) {
-    const kg = round(c, c.base + inc(c));
-    return result(c, setWorkingWeight(c.routine.sets, kg, target), `${did} All sets hit. Next: ${w(c, kg)}.`, { ...c.state, fails: 0 });
+    const kg = nextUp(c);
+    return result(c, setWorkingWeight(c.routine.sets, kg, target), `${did} All sets hit. Next: ${w(c, kg)}.${backNote(c, kg)}`, { ...c.state, fails: 0 });
   }
   return deloadOrCount(c, `${did} Not all sets hit.`, 3);
 }
@@ -168,8 +199,8 @@ function rpe(c: Ctx): ProgressResult {
   const top = Math.max(...rpes);
   const did = `Top RPE ${top} at ${w(c, c.base)} (target RPE ${target}).`;
   if (top <= target - 1) {
-    const kg = round(c, c.base + inc(c));
-    return result(c, setWorkingWeight(c.routine.sets, kg), `${did} Felt easier than planned. Next: ${w(c, kg)}.`, c.state);
+    const kg = nextUp(c);
+    return result(c, setWorkingWeight(c.routine.sets, kg), `${did} Felt easier than planned. Next: ${w(c, kg)}.${backNote(c, kg)}`, c.state);
   }
   if (top >= target + 1) {
     const kg = round(c, c.base - inc(c));
@@ -186,8 +217,8 @@ function topSet(c: Ctx): ProgressResult {
   let nextTop = c.base;
   let msg: string;
   if (top && (top.reps ?? 0) >= targetTop) {
-    nextTop = round(c, c.base + inc(c));
-    msg = `Top set ${top.reps} reps at ${w(c, c.base)} (target ${targetTop}). Next top set: ${w(c, nextTop)}.`;
+    nextTop = nextUp(c);
+    msg = `Top set ${top.reps} reps at ${w(c, c.base)} (target ${targetTop}). Next top set: ${w(c, nextTop)}.${backNote(c, nextTop)}`;
   } else {
     msg = `Top set ${top?.reps ?? 0} reps at ${w(c, c.base)}, under the target of ${targetTop}. Holding the top set.`;
   }
@@ -218,8 +249,8 @@ function gzclp(c: Ctx): ProgressResult {
   const build = (count: number, r: number, kg: number) => rebuildSets(c.routine.sets, Array.from({ length: count }, () => ({ ...template, type: "normal", reps: r, weight_kg: kg })));
   const did = `${tier} ${n}x${reps}: did ${repsList(c.perf)} at ${w(c, c.base)}.`;
   if (success) {
-    const kg = round(c, c.base + inc(c));
-    return result(c, build(n, reps, kg), `${did} Passed. Next: ${n}x${reps} at ${w(c, kg)}.`, { ...c.state, stage });
+    const kg = nextUp(c);
+    return result(c, build(n, reps, kg), `${did} Passed. Next: ${n}x${reps} at ${w(c, kg)}.${backNote(c, kg)}`, { ...c.state, stage });
   }
   if (stage < stages.length - 1) {
     const [n2, r2] = stages[stage + 1];
@@ -249,7 +280,41 @@ export function progress(routine: RoutineExercise, done: WorkoutExercise, rule: 
   const r = run(c);
   // Remember this session for off-day detection (an off day itself isn't the new reference).
   if ((r as ProgressResult & { offDay?: boolean }).offDay) return r;
-  return { ...r, state: { ...r.state, lastKg: c.base, lastReps: perf.reduce((n, s) => n + (s.reps ?? 0), 0) } };
+  const next: RuleState = { ...r.state, lastKg: c.base, lastReps: totalReps(perf), lastSets: perf.every((s) => s.weight_kg === c.base) ? perf.length : undefined };
+  // A comeback ends once the old weight is reached, or at the first miss (then it's normal steps again).
+  if (state.comebackKg) {
+    const target = topWeight(r.sets);
+    const missed = (next.fails ?? 0) > (state.fails ?? 0) || (next.stage ?? 0) !== (state.stage ?? next.stage ?? 0) || target < c.base - 0.01;
+    if (missed || c.base >= state.comebackKg - 0.01 || target >= state.comebackKg - 0.01) next.comebackKg = undefined;
+  }
+  return { ...r, state: next };
+}
+
+const topWeight = (sets: RoutineSet[]) => Math.max(0, ...workingSets(sets).map((s) => s.weight_kg ?? 0));
+
+/**
+ * Lighter weights for the first session after time off. `factor` is the part
+ * of the current weight to keep (0.9 = 10% lighter). Sets keep their shape
+ * (a back-off set stays lighter than the top set), and the weight from before
+ * the break is remembered so later sessions can climb back to it faster.
+ */
+export function ease(routine: RoutineExercise, rule: RuleConfig, state: RuleState, units: Units, factor: number, why: string): ProgressResult {
+  const same = (): ProgressResult => ({ changed: false, sets: routine.sets.map((s) => ({ ...s })), reason: why, state });
+  const from = topWeight(routine.sets);
+  if (rule.kind === "hold" || from <= 0 || factor >= 1) return same();
+  const ctx = (base: number): Ctx => ({ routine, done: { exercise_template_id: routine.exercise_template_id, sets: [] }, rule, state, units, base, perf: [], plannedCount: workingSets(routine.sets).length });
+  let sets = routine.sets.map((s) => (isWorking(s) && (s.weight_kg ?? 0) > 0 ? { ...s, weight_kg: Math.min(s.weight_kg!, round(ctx(s.weight_kg!), s.weight_kg! * factor)) } : { ...s }));
+  if (rule.kind === "double") sets = withRange(ctx(from), sets);
+  const to = topWeight(sets);
+  if (to >= from - 0.01) return same(); // too light to take a step off
+  const goal = Math.max(state.comebackKg ?? 0, from);
+  const oneStep = goal - to <= Math.max(toKg(rule.increment, units), toKg(rule.roundStep, units)) + 0.01;
+  return {
+    changed: true,
+    sets,
+    reason: `${why} Starting back at ${fmt(to, units)} instead of ${fmt(from, units)}. ${oneStep ? `Hit your target and you're back on ${fmt(goal, units)}.` : `Hit your target and it climbs back towards ${fmt(goal, units)} in bigger steps.`}`,
+    state: { ...state, fails: 0, comebackKg: goal },
+  };
 }
 
 function run(c: Ctx): ProgressResult {

@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { progress } from "@/lib/rules/engine";
+import { breakLength, breakPct } from "@/lib/rules/comeback";
+import { ease, progress } from "@/lib/rules/engine";
 import { scaleWarmups } from "@/lib/warmups";
 import type { RoutineExercise, RoutineSet, RuleConfig, RuleState } from "@/lib/types";
 
@@ -33,6 +34,7 @@ export default function TrySimulator() {
   const [reps, setReps] = useState<number[]>(preset.start);
   const [last, setLast] = useState<{ before: RoutineSet[]; after: RoutineSet[]; reason: string; changed: boolean } | null>(null);
   const [session, setSession] = useState(1);
+  const [away, setAway] = useState(false);
 
   const working = useMemo(() => routine.sets.filter((s) => s.type !== "warmup"), [routine]);
 
@@ -44,6 +46,7 @@ export default function TrySimulator() {
     setReps(p.start);
     setLast(null);
     setSession(1);
+    setAway(false);
   };
 
   const save = () => {
@@ -54,6 +57,18 @@ export default function TrySimulator() {
     setRoutine({ ...routine, sets: after });
     setState(r.state);
     setSession((n) => n + 1);
+    setAway(false);
+  };
+
+  /** Four weeks without a workout: what NextSet does before the first session back. */
+  const takeBreak = () => {
+    const days = 28;
+    const r = ease(routine, preset.rule, state, "kg", 1 - (breakPct(days) ?? 0), `${breakLength(days)} since your last workout.`);
+    const after = r.changed ? scaleWarmups(routine.sets, r.sets, preset.rule.roundStep, "kg") : r.sets;
+    setLast({ before: routine.sets, after, reason: r.reason, changed: r.changed });
+    setRoutine({ ...routine, sets: after });
+    setState(r.state);
+    setAway(true);
   };
 
   const shown = last ? last.after : routine.sets;
@@ -93,6 +108,9 @@ export default function TrySimulator() {
       <button className="btn primary sim-save" onClick={save}>
         Save workout
       </button>
+      <button className="btn small ghost sim-break" onClick={takeBreak} disabled={away}>
+        {away ? "4 weeks later: now log your first session back" : "Or take 4 weeks off"}
+      </button>
 
       <div className="sim-step" style={{ marginTop: 14 }}>
         <span className="sim-num">2</span> Open the routine again: NextSet already updated it
@@ -131,7 +149,7 @@ export default function TrySimulator() {
         </div>
       </div>
       <div className="muted small" style={{ marginTop: 8 }}>
-        Runs NextSet&apos;s real rules in your browser. Keep logging sessions to see weight go up, holds, and the deload after repeated misses.
+        Runs NextSet&apos;s real rules in your browser. Keep logging sessions to see weight go up, holds, and the deload after repeated misses, or take a break and come back.
       </div>
     </div>
   );

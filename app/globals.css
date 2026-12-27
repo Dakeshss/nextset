@@ -10,6 +10,8 @@
   --good: #6ee7a8;
   --warn: #f5c060;
   --bad: #ff7a7a;
+  --side-l: #86a81f; /* left and right: checked for colour-blind separation on --panel */
+  --side-r: #5b8def;
   --radius: 14px;
   --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --display: "Space Grotesk", var(--font);
@@ -111,7 +113,15 @@ details { border-bottom: 1px solid var(--line); padding: 12px 0; }
 .lr { display: grid; gap: 8px; margin-top: 10px; }
 .lr-row { display: grid; grid-template-columns: 52px 1fr 76px; gap: 10px; align-items: center; }
 .lr-bar { height: 10px; border-radius: 6px; background: var(--panel-2); overflow: hidden; }
-.lr-bar > span { display: block; height: 100%; background: var(--accent); border-radius: 6px; }
+.lr-bar > span { display: block; height: 100%; border-radius: 6px; }
+.lr-trend { display: block; width: 100%; max-width: 560px; height: auto; margin-top: 14px; }
+.lr-trend text { font-size: 11px; fill: var(--muted); }
+.lr-trend text.end { font-size: 12px; font-weight: 600; fill: var(--text); }
+.lr-trend .hot line { opacity: 0; }
+.lr-trend .hot:hover line { opacity: 0.5; }
+.sim-break { width: 100%; margin-top: 8px; }
+.lr-plan { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); }
+.lr-plan b { display: block; margin-bottom: 2px; }
 .ticks { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 6px; }
 .ticks li::before { content: "✓"; color: var(--accent); font-weight: 700; margin-right: 8px; }
 .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }

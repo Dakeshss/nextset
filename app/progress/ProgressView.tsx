@@ -1,5 +1,5 @@
 import { summarizeSets } from "@/lib/format";
-import type { ExerciseProgress, Outcome, ProgressSummary, SidePair } from "@/lib/progress";
+import { GAP_NOISE, type ExerciseProgress, type Outcome, type ProgressSummary, type SidePair } from "@/lib/progress";
 import { RULE_LABELS } from "@/lib/rules/guess";
 import type { Units } from "@/lib/types";
 import { fmt, toUnit } from "@/lib/units";
@@ -10,7 +10,11 @@ const OUTCOME: Record<Outcome, { label: string; mark: string; cls: string }> = {
   held: { label: "Same as last time", mark: "–", cls: "o-held" },
   missed: { label: "Missed target", mark: "✗", cls: "o-missed" },
   deload: { label: "Deload", mark: "↓", cls: "o-deload" },
+  break: { label: "Eased back in after time off", mark: "↺", cls: "o-held" },
 };
+
+/** An estimate, to the nearest half: "24.5 kg". */
+const about = (kg: number | null, units: Units) => (kg == null ? "—" : `${Math.round(toUnit(kg, units) * 2) / 2} ${units}`);
 
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short" });
 
@@ -111,32 +115,118 @@ function ExerciseCard({ ex, units }: { ex: ExerciseProgress; units: Units }) {
   );
 }
 
+/** Both sides' estimated strength over time: watch the lines meet. */
+function PairTrend({ p, units }: { p: SidePair; units: Units }) {
+  if (p.trend.length < 2) return null;
+  const pts = p.trend.map((t) => ({ ...t, l: toUnit(t.leftKg, units), r: toUnit(t.rightKg, units) }));
+  const W = 400, H = 116, top = 10, bottom = 22, left = 34, right = 46;
+  const all = pts.flatMap((t) => [t.l, t.r]);
+  const lo = Math.min(...all), hi = Math.max(...all), span = hi - lo || 1;
+  const x = (i: number) => left + (i * (W - left - right)) / (pts.length - 1);
+  const y = (v: number) => H - bottom - ((v - lo) / span) * (H - top - bottom);
+  const line = (k: "l" | "r") => pts.map((t, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(t[k]).toFixed(1)}`).join(" ");
+  const n = (v: number) => `${Number((Math.round(v * 2) / 2).toFixed(1))}`;
+  const last = pts.at(-1)!;
+  // Keep the two end labels apart when the lines finish close together.
+  const near = Math.abs(y(last.l) - y(last.r)) < 13;
+  const mid = (y(last.l) + y(last.r)) / 2;
+  const labelY = (k: "l" | "r") => (near ? mid + ((k === "l") === last.l < last.r ? 7 : -7) : y(last[k])) + 4;
+  const slot = (W - left - right) / (pts.length - 1);
+  return (
+    <svg className="lr-trend" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Estimated 1RM over ${pts.length} sessions. Left ${n(pts[0].l)} to ${n(last.l)} ${units}, right ${n(pts[0].r)} to ${n(last.r)} ${units}.`}>
+      {[lo, hi].map((v, i) => (hi === lo && i ? null : (
+        <g key={i}>
+          <line x1={left} x2={W - right} y1={y(v)} y2={y(v)} stroke="var(--line)" />
+          <text x={left - 8} y={y(v) + 4} textAnchor="end">{n(v)}</text>
+        </g>
+      )))}
+      <text x={left} y={H - 4}>{day(pts[0].date)}</text>
+      <text x={W - right} y={H - 4} textAnchor="end">{day(last.date)}</text>
+      {(["r", "l"] as const).map((k) => (
+        <g key={k}>
+          <path d={line(k)} fill="none" stroke={`var(--side-${k})`} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+          <circle cx={x(pts.length - 1)} cy={y(last[k])} r="4" fill={`var(--side-${k})`} stroke="var(--panel)" strokeWidth="2" />
+          <text x={W - right + 10} y={labelY(k)} className="end">{k === "l" ? "Left" : "Right"}</text>
+        </g>
+      ))}
+      {pts.map((t, i) => (
+        <g key={i} className="hot">
+          <rect x={x(i) - slot / 2} y={0} width={slot} height={H} fill="transparent" />
+          <line x1={x(i)} x2={x(i)} y1={top} y2={H - bottom} stroke="var(--muted)" />
+          <title>{`${day(t.date)}: left ${n(t.l)} ${units}, right ${n(t.r)} ${units}, gap ${Math.round(t.gap * 100)}%`}</title>
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+function gapLine(p: SidePair): string | null {
+  if (p.gapChange == null) return null;
+  const from = Math.round(p.trend[0].gap * 100), to = Math.round(p.trend.at(-1)!.gap * 100);
+  if (from === to || Math.abs(p.gapChange) < GAP_NOISE) return `Gap steady at about ${to}% since ${day(p.trend[0].date)}.`;
+  return `Gap ${p.gapChange < 0 ? "closing" : "growing"}: ${from}% on ${day(p.trend[0].date)}, ${to}% now.`;
+}
+
 function PairCard({ p, units }: { p: SidePair; units: Units }) {
   const hi = Math.max(p.leftKg ?? 0, p.rightKg ?? 0) || 1;
   const pct = Math.round(p.gap * 100);
-  const row = (label: string, kg: number | null) => (
+  const row = (k: "l" | "r", label: string, kg: number | null) => (
     <div className="lr-row small">
       <span>{label}</span>
       <div className="lr-bar">
-        <span style={{ width: `${((kg ?? 0) / hi) * 100}%` }} />
+        <span style={{ width: `${((kg ?? 0) / hi) * 100}%`, background: `var(--side-${k})` }} />
       </div>
-      <span style={{ textAlign: "right" }}>{fmt(kg == null ? null : Math.round(kg * 2) / 2, units)}</span>
+      <span style={{ textAlign: "right" }}>{about(kg, units)}</span>
     </div>
   );
+  const change = gapLine(p);
   return (
     <div className="card">
       <div className="row">
         <h3 style={{ margin: 0 }}>{p.title}</h3>
-        <span className={pct >= 10 ? "down small" : "muted small"}>{p.weaker ? `${p.weaker === "left" ? "Left" : "Right"} ${pct}% weaker` : "Even"}</span>
+        <span className={pct >= 10 ? "down small" : "muted small"}>{p.weaker ? `${p.weaker === "left" ? "Left" : "Right"} ${pct}% behind` : "Even"}</span>
       </div>
       <div className="lr">
-        {row("Left", p.leftKg)}
-        {row("Right", p.rightKg)}
+        {row("l", "Left", p.leftKg)}
+        {row("r", "Right", p.rightKg)}
       </div>
+      <PairTrend p={p} units={units} />
+      {change && <div className="small" style={{ marginTop: 8 }}>{change}</div>}
+      {p.plan && (
+        <div className="lr-plan small">
+          <b>What NextSet is doing</b>
+          <div>{p.plan}</div>
+        </div>
+      )}
       <div className="muted small" style={{ marginTop: 8 }}>
         Estimated 1RM from your latest sets. Hit rate: left {Math.round(p.left.hitRate * 100)}%, right {Math.round(p.right.hitRate * 100)}%.
         {pct >= 10 && " A gap over 10% is worth closing: start each session with the weaker side and match its reps on the other."}
       </div>
+      {p.trend.length > 1 && (
+        <details className="sessions">
+          <summary className="small">Left and right, session by session</summary>
+          <table className="rules small">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Left</th>
+                <th>Right</th>
+                <th>Gap</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...p.trend].reverse().map((t) => (
+                <tr key={t.date}>
+                  <td>{day(t.date)}</td>
+                  <td>{about(t.leftKg, units)}</td>
+                  <td>{about(t.rightKg, units)}</td>
+                  <td>{Math.round(t.gap * 100)}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      )}
     </div>
   );
 }
@@ -166,7 +256,7 @@ export default function ProgressView({ summary, units }: { summary: ProgressSumm
         </div>
       </div>
       <div className="legend small muted">
-        {(Object.keys(OUTCOME) as Outcome[]).map((o) => (
+        {(Object.keys(OUTCOME) as Outcome[]).filter((o) => o !== "break" || summary.exercises.some((e) => e.sessions.some((x) => x.outcome === "break"))).map((o) => (
           <span key={o}>
             <span className={`chip ${OUTCOME[o].cls}`}>{OUTCOME[o].mark}</span> {OUTCOME[o].label}
           </span>

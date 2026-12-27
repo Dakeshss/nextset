@@ -24,15 +24,15 @@ Most progression tools tell you what to lift. You still have to put it into Hevy
 
 ## Six reasons to pick NextSet
 
-**1. It finishes the job inside Hevy.** There's no second app to open at the gym. Managed routines show 🟢 in your Hevy routine list, or 🟡 when a change is waiting for your OK.
+**1. It helps your weaker side catch up.** Hevy has no left/right split. Add an exercise twice and NextSet treats the copies as left and right: each side progresses on its own reps, the stronger side waits for the weaker one, and you can watch the gap close session by session. [Tests](tests/sides.test.ts)
 
-**2. It trains each arm and leg separately.** Hevy has no left/right split. Add an exercise twice and NextSet treats the copies as left and right: each side progresses on its own reps, the stronger side waits for the weaker one, and the Progress page shows the gap. [Tests](tests/sides.test.ts)
+**2. It finishes the job inside Hevy.** There's no second app to open at the gym. Managed routines show 🟢 in your Hevy routine list, or 🟡 when a change is waiting for your OK. The dashboard counts the sets it has updated for you.
 
 **3. It runs *your* program.** Double progression, linear, RPE, top set + back-offs, GZCLP or hold, chosen per exercise. Keep your PPL, GZCLP or coach's plan. [Every rule, session by session](docs/rules.md)
 
 **4. It only asks for weights your gym has.** Enter a machine's pins and it moves from 52 to 59 kg, not to a 54.5 kg that doesn't exist. It also learns from the weights you log, and warm-ups scale with your working sets.
 
-**5. It can tell a bad day from a plateau.** On double progression and linear, a session far below your last one at the same weight holds the target and doesn't count as a miss. Repeated misses trigger a deload. Three sessions with no new best get flagged. [Tests](tests/engine.test.ts)
+**5. It knows life happens.** After two weeks away, your weights drop a little before your first session back, then climb in bigger steps to where you were. On double progression and linear, one session far below your last at the same weight counts as an off day, not a miss. Repeated misses trigger a deload. [How comebacks work](docs/rules.md#coming-back-after-time-off)
 
 **6. It's careful with your routines.** Preview before anything is written, undo afterwards, or approve every change first. Your notes, supersets, rest times and folders stay as they are. A guard refuses jumps that look like a typo, and an interrupted run never raises a weight twice. [Tests](tests/process.test.ts)
 
@@ -50,7 +50,7 @@ Most progression tools tell you what to lift. You still have to put it into Hevy
 
 ## Test it in two minutes
 
-1. **Without an account:** use the [simulator](https://nextset-hevy.netlify.app/#try). Hit 12, 12, 12 and watch the weight go up, or keep missing and watch it deload. Then open the [example Progress page](https://nextset-hevy.netlify.app/demo).
+1. **Without an account:** use the [simulator](https://nextset-hevy.netlify.app/#try). Hit 12, 12, 12 and watch the weight go up, keep missing and watch it deload, or take 4 weeks off and come back. Then open the [example Progress page](https://nextset-hevy.netlify.app/demo).
 2. **With Hevy:** [connect](https://nextset-hevy.netlify.app/), tick a routine, then save a workout started from it. Open the routine again in Hevy: the new weights and the `NextSet:` note are there.
 3. **Left and right:** put the same exercise in a routine twice and log different reps on each.
 
@@ -78,8 +78,8 @@ If a webhook doesn't arrive, opening the dashboard or the hourly check picks the
 
 ## Engineering
 
-- **94 unit tests**: every rule in kg and lb, crashes before and after the Hevy write, duplicate webhooks, token refresh races, undo, redo, and left/right pairs.
-- **29 browser checks** ([`scripts/e2e.mjs`](scripts/e2e.mjs)) that run the whole flow against a mock Hevy, plus 7 for the simulator.
+- **120 unit tests**: every rule in kg and lb, crashes before and after the Hevy write, duplicate webhooks, token refresh races, undo, redo, and left/right pairs.
+- **29 browser checks** ([`scripts/e2e.mjs`](scripts/e2e.mjs)) that run the whole flow against a mock Hevy, plus 10 for the simulator and 12 for coming back after a break.
 - **Fast pages:** 300 saved workouts load in 2 storage requests instead of 601 ([`bench/latency.ts`](bench/latency.ts), simulated latency).
 - **Secure:** tokens encrypted with AES-256-GCM, signed webhooks, sessions that expire and can be revoked on every device.
 - **Stack:** Next.js 15 on Netlify, with Netlify Blobs for storage and one scheduled function. No database to set up.

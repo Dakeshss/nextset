@@ -67,6 +67,7 @@ export interface Workout {
   routine_id?: string | null;
   start_time?: string;
   end_time?: string;
+  created_at?: string;
   exercises: WorkoutExercise[];
 }
 
@@ -129,6 +130,10 @@ export interface RuleState {
   /** Last normal session: working weight and total reps, to spot an off day. */
   lastKg?: number;
   lastReps?: number;
+  /** Working sets last session, when they were all at one weight (so reps can be compared like for like). */
+  lastSets?: number;
+  /** After time off: the weight from before the break, which NextSet is building back to. */
+  comebackKg?: number;
 }
 
 export interface ProgressResult {

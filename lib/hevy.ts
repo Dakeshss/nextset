@@ -147,6 +147,12 @@ export class HevyClient {
     return null;
   }
 
+  /** The most recent workout of any kind. */
+  async latestWorkout(): Promise<Workout | null> {
+    const r = await this.call<{ workouts?: Workout[] }>(`/v1/workouts?page=1&pageSize=1`);
+    return r.workouts?.[0] ?? null;
+  }
+
   async getRoutine(id: string): Promise<Routine> {
     const r = await this.call<{ routine: Routine } | Routine>(`/v1/routines/${encodeURIComponent(id)}`);
     return "routine" in r ? r.routine : r;

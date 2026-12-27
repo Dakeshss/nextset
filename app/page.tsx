@@ -43,8 +43,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
             Save a workout in Hevy and NextSet writes your next weights and reps straight into that routine. No second app to open at the gym: the target is already in Hevy, with a note saying why.
           </p>
           <ul className="ticks">
-            <li>Six progression rules, picked per exercise</li>
             <li>Tracks left and right separately, which Hevy can&apos;t</li>
+            <li>Six progression rules, picked per exercise</li>
             <li>Every change explained, undo in one tap</li>
           </ul>
           <div className="cta-row">
@@ -74,16 +74,20 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
         <h2>What makes it different</h2>
         <div className="features">
           <div className="card">
+            <b>Helps your weaker side catch up</b>
+            <p className="muted small">Add a single-arm or single-leg exercise twice and NextSet treats it as left and right. Each side earns its own progress, the stronger one waits, and you watch the gap close.</p>
+          </div>
+          <div className="card">
             <b>Writes into Hevy</b>
             <p className="muted small">Your next session is already set when you open the routine. Apps that only suggest a target still leave you copying numbers across.</p>
           </div>
           <div className="card">
-            <b>Left and right, separately</b>
-            <p className="muted small">Add a single-arm exercise twice and NextSet treats it as a pair: each side progresses on its own reps, kept at the same weight, with the gap shown.</p>
+            <b>Eases you back after time off</b>
+            <p className="muted small">Holiday, exams or a cold: after two weeks away your weights drop a little before you return, then climb back in bigger steps. Undo it or turn it off any time.</p>
           </div>
           <div className="card">
             <b>Acknowledges every session</b>
-            <p className="muted small">Each exercise you log gets a note with an aim for every set: weight up, or &quot;keep 53 kg and aim for 12, 9, 9 next time&quot;.</p>
+            <p className="muted small">Each exercise you log gets a note: weight up, or &quot;+3 reps on last time. Keep 53 kg and aim for 12, 9, 9&quot;. Even a hold shows what you gained.</p>
           </div>
           <div className="card">
             <b>Safe by design</b>
@@ -196,7 +200,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
         <h2>How to test NextSet</h2>
         <ol className="steps">
           <li>
-            <b>No account needed:</b> <span className="muted">use the simulator above, then open <Link href="/demo">the example Progress page</Link> (six weeks of training run through the real engine).</span>
+            <b>No account needed:</b> <span className="muted">use the simulator above (try &quot;take 4 weeks off&quot; too), then open <Link href="/demo">the example Progress page</Link> (six weeks of training run through the real engine, including a left/right pair).</span>
           </li>
           <li>
             <b>With your Hevy account:</b> <span className="muted">press Connect Hevy, tick a routine, and save a workout started from it. Open the routine in Hevy again: the weights and a &quot;NextSet:&quot; note are already there, and the dashboard shows the change with Undo.</span>

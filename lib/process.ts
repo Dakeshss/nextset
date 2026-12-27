@@ -1,12 +1,13 @@
 import { randomId } from "./crypto";
 import { HevyClient } from "./hevy";
 import { applyEdits, BADGE, noteList, occurrenceOf, pairExercises, plainTitle, toPutBody, withBadge, type ExerciseEdit } from "./routine";
-import { progress } from "./rules/engine";
+import { breakLength, breakPct, daysBetween } from "./rules/comeback";
+import { ease, progress } from "./rules/engine";
 import { guessRule } from "./rules/guess";
 import { isStalled } from "./rules/stall";
 import { autoSides, evenOutSides, resolveSide, SIDE_LABEL } from "./sides";
 import { scaleWarmups } from "./warmups";
-import { getChange, getKV, getRules, getUser, getVersion, keys, listChanges, patchUser, saveChange, saveVersion, updateRules, type ChangeItem, type ChangeRecord, type ExerciseRule, type RoutineRules, type UserRecord } from "./store";
+import { getChange, getKV, getRules, getUser, getVersion, HISTORY_CAP, keys, listChanges, patchUser, saveChange, saveVersion, updateRules, type ChangeItem, type ChangeRecord, type ExerciseRule, type RoutineRules, type UserRecord } from "./store";
 import type { RoutineSet, Routine, Workout } from "./types";
 import { fmt } from "./units";
 
@@ -84,13 +85,12 @@ export async function processWorkout(userId: string, workoutId: string, client =
     const items = await computeItems(client, routine, workout, filled, user.units, true);
 
     const changedItems = items.filter((i) => i.changed);
-    const noteFor = (i: ChangeItem) => (i.side && !i.heldForSide ? `(${SIDE_LABEL[i.side].toLowerCase()}) ${i.reason}` : i.reason);
-    const edits: ExerciseEdit[] = changedItems.map((i) => ({ index: i.index, exercise_template_id: i.templateId, sets: i.after, occurrence: occurrenceOf(routine.exercises, i.index), note: noteFor(i) }));
+    const edits = changedItems.map((i) => editFor(routine, i));
     // Every exercise you logged gets a note, changed or not, so you can see NextSet read the session
     // ("Below 8 reps. Holding 53 kg"). Holds, bodyweight sets and skipped exercises keep their old note.
     const noteEdits: ExerciseEdit[] = items
       .filter((i) => !i.changed && i.ruleKind !== "hold" && (i.done ?? []).some((d) => (d.weight_kg ?? 0) > 0))
-      .map((i) => ({ index: i.index, exercise_template_id: i.templateId, sets: i.before, occurrence: occurrenceOf(routine.exercises, i.index), note: noteFor(i) }));
+      .map((i) => ({ ...editFor(routine, i), sets: i.before }));
     const change: ChangeRecord = {
       id: newChangeId(),
       userId,
@@ -109,6 +109,7 @@ export async function processWorkout(userId: string, workoutId: string, client =
       await saveChange(change);
       saved = true;
       await saveRuleState(userId, routineId, filled, routine.title, items);
+      await dropWaitingComeback(userId, routineId);
       // Notes for the unchanged exercises go in now; weight changes wait for approval.
       await putNotesAndBadge(client, routine, noteEdits, ask ? BADGE.waiting : BADGE.on);
       return finish({ status: change.status, changeId: change.id });
@@ -119,6 +120,7 @@ export async function processWorkout(userId: string, workoutId: string, client =
     await saveChange(change);
     saved = true;
     await rememberFilled(userId, routineId, filled);
+    await dropWaitingComeback(userId, routineId);
     await resumeApplying(userId, change.id, client, routine);
     return finish({ status: "applied", changeId: change.id });
   } catch (e) {
@@ -126,6 +128,21 @@ export async function processWorkout(userId: string, workoutId: string, client =
     // Once a change is recorded, a later run finishes it (see claimWorkout).
     if (!saved) await kv.delete(claimKey);
     throw e;
+  }
+}
+
+/** The write that puts one exercise's new sets and note into Hevy. */
+function editFor(routine: Routine, i: ChangeItem): ExerciseEdit {
+  const note = i.side && !i.heldForSide ? `(${SIDE_LABEL[i.side].toLowerCase()}) ${i.reason}` : i.reason;
+  return { index: i.index, exercise_template_id: i.templateId, sets: i.after, occurrence: occurrenceOf(routine.exercises, i.index), note };
+}
+
+/** They've trained this routine again, so lighter weights still waiting for a yes are out of date. */
+async function dropWaitingComeback(userId: string, routineId: string) {
+  for (const c of await listChanges(userId, 60)) {
+    if (c.kind !== "comeback" || c.status !== "pending" || c.routineId !== routineId) continue;
+    const full = await getChange(userId, c.id);
+    if (full) await saveChange({ ...full, status: "rejected", error: "superseded" });
   }
 }
 
@@ -327,6 +344,11 @@ export async function approveChange(userId: string, changeId: string, client = n
   const next = applyEdits(routine, c.edits);
   next.title = withBadge(next.title, BADGE.on);
   await client.putRoutine(c.routineId, toPutBody(next));
+  // A workout's result counts whether or not its change is approved; lighter weights only count if they're used.
+  if (c.kind === "comeback") {
+    const rr = (await getRules(userId)).routines[c.routineId];
+    if (rr) await saveRuleState(userId, c.routineId, rr, routine.title, c.items);
+  }
   await saveChange({ ...c, status: "applied" });
 }
 
@@ -354,7 +376,7 @@ export async function canUndo(userId: string, c: ChangeRecord, recent?: ChangeRe
 export async function redoChange(userId: string, changeId: string, client = new HevyClient(userId)) {
   const c = await getChange(userId, changeId);
   // Undone changes, and sessions that changed no weights (nothing to undo first).
-  if (!c || (c.status !== "undone" && c.status !== "nochange")) throw new Error("Only an undone change can be redone.");
+  if (!c || c.kind === "comeback" || (c.status !== "undone" && c.status !== "nochange")) throw new Error("Only an undone change can be redone.");
   const recent = await listChanges(userId, 60);
   const newest = recent.find((x) => x.routineId === c.routineId);
   if (newest?.id !== c.id) throw new Error("Only the latest change to a routine can be redone.");
@@ -470,6 +492,136 @@ export async function syncUser(userId: string, client = new HevyClient(userId)) 
     const r = await processWorkout(userId, w.id, client).catch(() => null);
     if (r && r.status !== "duplicate") processed++;
   }
-  await patchUser(userId, { lastSyncAt: startedAt });
+  // The newest workout of any kind, so a break is measured from real training, not just managed routines.
+  const ended = Math.max(0, ...events.map((e) => workoutTime(e.workout)));
+  const known = Date.parse(user.lastWorkoutAt ?? "") || 0;
+  await patchUser(userId, { lastSyncAt: startedAt, ...(ended > known ? { lastWorkoutAt: new Date(ended).toISOString() } : {}) });
+  await easeBackIn(userId, client).catch((e) => console.error("comeback", userId, e));
   return { processed };
+}
+
+/** When a workout finished, in ms (0 if Hevy didn't say). */
+function workoutTime(w: Workout | undefined | null): number {
+  return Date.parse(w?.end_time ?? w?.start_time ?? w?.created_at ?? "") || 0;
+}
+
+/**
+ * Comeback mode. Two weeks or more without a workout in Hevy: lower the
+ * weights in each managed routine before the first session back, and remember
+ * the old weight so progression can climb back to it in bigger steps. Goes a
+ * step lighter if the break gets longer. Each step happens once, can be undone
+ * (which also stops further steps), and waits for approval under "ask me first".
+ */
+export async function easeBackIn(userId: string, client = new HevyClient(userId), now = Date.now()): Promise<{ eased: number }> {
+  const user = await getUser(userId);
+  if (!user || user.disconnected || user.comeback === false) return { eased: 0 };
+  const known = Date.parse(user.lastWorkoutAt ?? "") || 0;
+  if (known && !breakPct(daysBetween(known, now))) return { eased: 0 };
+  const history = await listChanges(userId, HISTORY_CAP);
+  // What this break has been checked against. A session processed late (an old workout Hevy sends
+  // after the fact) changes it, so the routine it belongs to still gets looked at.
+  const latest = history.find((c) => c.kind !== "comeback")?.id ?? "none";
+  const markFor = (last: number, pct: number | null) => `${last}|${pct}|${latest}`;
+  if (known && user.easedFor === markFor(known, breakPct(daysBetween(known, now)))) return { eased: 0 };
+  // Looks like a break (or we don't know yet): check with Hevy before touching anything.
+  const last = workoutTime(await client.latestWorkout());
+  if (!last) return { eased: 0 };
+  if (last !== known) await patchUser(userId, { lastWorkoutAt: new Date(last).toISOString() });
+  const days = daysBetween(last, now);
+  const pct = breakPct(days);
+  const mark = markFor(last, pct);
+  if (!pct || user.easedFor === mark) return { eased: 0 };
+
+  const rules = await getRules(userId);
+  let eased = 0;
+  let failed = false;
+  for (const managed of Object.values(rules.routines)) {
+    if (!managed.enabled) continue;
+    try {
+      if (await easeRoutine(user, managed, history.filter((c) => c.routineId === managed.routineId), { last, days, pct }, client)) eased++;
+    } catch (e) {
+      failed = true; // the next sync tries this routine again
+      console.error("comeback", managed.routineId, e);
+    }
+  }
+  if (!failed) await patchUser(userId, { easedFor: mark });
+  return { eased };
+}
+
+async function easeRoutine(user: UserRecord, managed: RoutineRules, history: ChangeRecord[], gap: { last: number; days: number; pct: number }, client: HevyClient): Promise<boolean> {
+  const { userId } = user;
+  const routineId = managed.routineId;
+  // Only routines NextSet has seen trained: a new user's weights are left as they set them.
+  if (!history.some((c) => c.kind !== "comeback")) return false;
+  const thisBreak = history.filter((c) => c.kind === "comeback" && c.breakFrom === gap.last);
+  if (thisBreak.some((c) => c.status === "undone" || (c.status === "rejected" && c.error !== "superseded"))) return false; // they said no
+  const done = thisBreak.find((c) => c.status === "applied");
+  if (done && (done.breakPct ?? 0) >= gap.pct) return false;
+
+  const kv = getKV();
+  const workoutId = `break_${routineId}_${gap.last}_${Math.round(gap.pct * 100)}`;
+  const claimKey = keys.processed(userId, workoutId);
+  const claim = await claimWorkout(claimKey);
+  if (!claim) return false;
+  const finish = () => kv.set(claimKey, { at: new Date().toISOString(), done: true });
+  if (claim === "takeover") {
+    const prior = history.find((c) => c.workoutId === workoutId);
+    if (prior) {
+      if (prior.status === "applying") await resumeApplying(userId, prior.id, client);
+      await finish();
+      return prior.status === "applying";
+    }
+  }
+  let saved = false;
+  try {
+    const routine = await client.getRoutine(routineId);
+    const filled = await buildRoutineRules(client, routine, managed, user.units);
+    // A longer break goes from the weight already eased, not from the top again.
+    const factor = (1 - gap.pct) / (1 - (done?.breakPct ?? 0));
+    const why = `${breakLength(gap.days)} since your last workout.`;
+    const auto = autoSides(routine.exercises);
+    const items: ChangeItem[] = [];
+    for (const [index, ex] of routine.exercises.entries()) {
+      const er = filled.exercises[exerciseKey(index, ex.exercise_template_id)];
+      if (!er) continue;
+      const r = ease(ex, { ...er.rule, stackKg: er.stack, seenKg: er.seenKg }, er.state, user.units, factor, why);
+      if (!r.changed) continue;
+      const after = filled.warmupsFollow !== false ? scaleWarmups(ex.sets, r.sets, er.rule.roundStep, user.units) : r.sets;
+      const item: ChangeItem = { side: resolveSide(er, auto), index, templateId: er.templateId, title: er.title, ruleKind: er.rule.kind, changed: true, before: ex.sets, after, reason: r.reason, prevState: er.state, nextState: r.state };
+      guardJump(item, user.units);
+      if (item.changed) items.push(item);
+    }
+    if (!items.length) {
+      await finish();
+      return false;
+    }
+    const ask = user.askFirst || items.some((i) => filled.exercises[exerciseKey(i.index, i.templateId)]?.rule.askFirst);
+    const change: ChangeRecord = {
+      id: newChangeId(),
+      userId,
+      workoutId,
+      workoutTitle: `Easing you back in after ${breakLength(gap.days)}`,
+      routineId,
+      routineTitle: plainTitle(routine.title),
+      createdAt: new Date().toISOString(),
+      status: ask ? "pending" : "applying",
+      kind: "comeback",
+      breakFrom: gap.last,
+      breakPct: gap.pct,
+      items,
+      edits: items.map((i) => editFor(routine, i)),
+    };
+    await dropWaitingComeback(userId, routineId); // an earlier, smaller step nobody answered
+    if (!ask) await saveVersion(userId, change.id, routine);
+    await saveChange(change);
+    saved = true;
+    await rememberFilled(userId, routineId, filled);
+    if (ask) await putBadge(client, routine, BADGE.waiting);
+    else await resumeApplying(userId, change.id, client, routine);
+    await finish();
+    return true;
+  } catch (e) {
+    if (!saved) await kv.delete(claimKey);
+    throw e;
+  }
 }

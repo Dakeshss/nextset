@@ -3,11 +3,12 @@ import LocalTime from "@/app/components/LocalTime";
 import { approve, deleteEverything, refreshNow, reject, saveSettings, signOut, signOutEverywhere, syncNow, toggleRoutine, undo, redo, useDoubleProgression } from "@/app/actions";
 import { after } from "next/server";
 import { refreshRoutines, syncUser } from "@/lib/process";
+import { setsUpdated } from "@/lib/edits";
 import { summarizeSets } from "@/lib/format";
 import { canUndo } from "@/lib/process";
 import { RULE_LABELS } from "@/lib/rules/guess";
 import { requireUser } from "@/lib/session";
-import { getRules, listChanges, type ChangeRecord } from "@/lib/store";
+import { getRules, HISTORY_CAP, listChanges, type ChangeRecord } from "@/lib/store";
 import type { Units } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -106,15 +107,16 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     await Promise.race([job, new Promise((r) => setTimeout(r, 4_000))]);
   }
   const fresh = { ...user, otherRoutines: refreshed?.otherRoutines ?? user.otherRoutines };
-  const [rules, changes] = await Promise.all([getRules(user.userId), listChanges(user.userId, 40)]);
+  const [rules, history] = await Promise.all([getRules(user.userId), listChanges(user.userId, HISTORY_CAP)]);
+  const changes = history.slice(0, 40);
   const routines = Object.values(rules.routines).sort((a, b) => a.title.localeCompare(b.title));
-  const applied = changes.filter((c) => c.status === "applied").reduce((n, c) => n + c.items.filter((i) => i.changed).length, 0);
+  const recentSets = setsUpdated(history, Date.now() - 30 * 864e5);
   const pending = changes.filter((c) => c.status === "pending");
   const rest = changes.filter((c) => c.status !== "pending");
   const undoable = new Set<string>();
   for (const c of changes) if (await canUndo(user.userId, c, changes)) undoable.add(c.id);
   // An undone change can be redone only if nothing newer happened to that routine.
-  const redoable = new Set(changes.filter((c) => (c.status === "undone" || c.status === "nochange") && changes.find((x) => x.routineId === c.routineId)?.id === c.id).map((c) => c.id));
+  const redoable = new Set(changes.filter((c) => c.kind !== "comeback" && (c.status === "undone" || c.status === "nochange") && changes.find((x) => x.routineId === c.routineId)?.id === c.id).map((c) => c.id));
 
   return (
     <div className="stack">
@@ -150,8 +152,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
       <div className="grid3">
         <div className="card">
-          <div className="stat">{applied}</div>
-          <div className="muted small">progressions written to Hevy</div>
+          <div className="stat">{recentSets}</div>
+          <div className="muted small">{recentSets === 1 ? "set" : "sets"} updated for you in the last 30 days</div>
         </div>
         <div className="card">
           <div className="stat">{routines.filter((r) => r.enabled).length}</div>
@@ -232,10 +234,21 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       <section className="stack" style={{ marginTop: 28 }}>
         <h2>Settings</h2>
         <form action={saveSettings} className="card row">
-          <label className="check">
-            <input type="checkbox" name="askFirst" defaultChecked={user.askFirst} />
-            <span>Ask me first before changing any routine</span>
-          </label>
+          <div style={{ display: "grid", gap: 12 }}>
+            <label className="check">
+              <input type="checkbox" name="askFirst" defaultChecked={user.askFirst} />
+              <span>Ask me first before changing any routine</span>
+            </label>
+            <label className="check">
+              <input type="checkbox" name="comeback" defaultChecked={user.comeback !== false} />
+              <span>
+                Ease me back in after time off
+                <span className="muted small" style={{ display: "block" }}>
+                  After 2 weeks without a workout, weights drop a little (5%, more for longer breaks), then climb back in bigger steps.
+                </span>
+              </span>
+            </label>
+          </div>
           <button className="btn small">Save</button>
         </form>
         <form action={useDoubleProgression} className="card row">
