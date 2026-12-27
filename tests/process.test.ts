@@ -128,7 +128,7 @@ describe("processWorkout", () => {
     expect(hevy.puts).toHaveLength(0);
   });
 
-  it("records a no-change session, touching only the status line", async () => {
+  it("records a no-change session: weights untouched, a note on each logged exercise", async () => {
     await manage();
     const before = structuredClone(hevy.routines.get("R1")!);
     hevy.workouts.set("W1", workout("W1", [10, 10, 9], [5, 5, 5, 5, 4]));
@@ -138,7 +138,11 @@ describe("processWorkout", () => {
     expect(put.title).toBe("Full body A 🟢");
     put.exercises.forEach((e: any, i: number) => {
       expect(e.sets.map((x: any) => x.weight_kg ?? null)).toEqual(before.exercises[i].sets.map((x) => x.weight_kg ?? null));
-      expect(e.pinned_notes.map((n: any) => n.content)).toEqual((before.exercises[i].pinned_notes ?? []).map((n) => n.content));
+      const mine = (before.exercises[i].pinned_notes ?? []).map((n) => n.content);
+      const notes = e.pinned_notes.map((n: any) => n.content);
+      expect(notes.slice(0, mine.length)).toEqual(mine); // the lifter's own notes stay, in order
+      if (e.exercise_template_id === "PLANK") expect(notes).toEqual(mine); // timed: no note
+      else expect(notes.at(-1)).toMatch(/^NextSet: Did .*(Keep|Holding)/);
     });
     // Already green: turning on again doesn't write.
     await setRoutineStatus("U1", { on: ["R1"], off: [] }, client());

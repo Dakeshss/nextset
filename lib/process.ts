@@ -101,7 +101,13 @@ export async function processWorkout(userId: string, workoutId: string, client =
     evenOutSides(items, (it) => filled.exercises[exerciseKey(it.index, it.templateId)]?.keepEven !== false, user.units);
 
     const changedItems = items.filter((i) => i.changed);
-    const edits: ExerciseEdit[] = changedItems.map((i) => ({ index: i.index, exercise_template_id: i.templateId, sets: i.after, occurrence: occurrenceOf(routine.exercises, i.index), note: i.side && !i.heldForSide ? `(${SIDE_LABEL[i.side].toLowerCase()}) ${i.reason}` : i.reason }));
+    const noteFor = (i: ChangeItem) => (i.side && !i.heldForSide ? `(${SIDE_LABEL[i.side].toLowerCase()}) ${i.reason}` : i.reason);
+    const edits: ExerciseEdit[] = changedItems.map((i) => ({ index: i.index, exercise_template_id: i.templateId, sets: i.after, occurrence: occurrenceOf(routine.exercises, i.index), note: noteFor(i) }));
+    // Every exercise you logged gets a note, changed or not, so you can see NextSet read the session
+    // ("Below 8 reps. Holding 53 kg"). Holds, bodyweight sets and skipped exercises keep their old note.
+    const noteEdits: ExerciseEdit[] = items
+      .filter((i) => !i.changed && i.ruleKind !== "hold" && (i.done ?? []).some((d) => (d.weight_kg ?? 0) > 0))
+      .map((i) => ({ index: i.index, exercise_template_id: i.templateId, sets: i.before, occurrence: occurrenceOf(routine.exercises, i.index), note: noteFor(i) }));
     const change: ChangeRecord = {
       id: newChangeId(),
       userId,
@@ -112,7 +118,7 @@ export async function processWorkout(userId: string, workoutId: string, client =
       createdAt: new Date().toISOString(),
       status: "nochange",
       items,
-      edits,
+      edits: [...edits, ...noteEdits],
     };
     const ask = edits.length > 0 && (user.askFirst || changedItems.some((i) => filled.exercises[exerciseKey(i.index, i.templateId)]?.rule.askFirst));
     if (edits.length === 0 || ask) {
@@ -120,7 +126,8 @@ export async function processWorkout(userId: string, workoutId: string, client =
       await saveChange(change);
       saved = true;
       await saveRuleState(userId, routineId, filled, routine.title, items);
-      await putBadge(client, routine, ask ? BADGE.waiting : BADGE.on);
+      // Notes for the unchanged exercises go in now; weight changes wait for approval.
+      await putNotesAndBadge(client, routine, noteEdits, ask ? BADGE.waiting : BADGE.on);
       return finish({ status: change.status, changeId: change.id });
     }
     // Record the intent first, so an interrupted run can be finished without counting this workout twice.
@@ -209,6 +216,18 @@ function guardJump(item: ChangeItem, units: "kg" | "lb") {
   }
 }
 
+/** Write notes (no weight changes) and the badge in one update. Skips the write if nothing differs. Never fails the caller. */
+async function putNotesAndBadge(client: HevyClient, routine: Routine, noteEdits: ExerciseEdit[], badge: string) {
+  const next = applyEdits(routine, noteEdits);
+  next.title = withBadge(next.title, badge);
+  if (JSON.stringify(toPutBody(next)) === JSON.stringify(toPutBody(routine))) return;
+  try {
+    await client.putRoutine(routine.id, toPutBody(next));
+  } catch (e) {
+    console.error("notes", routine.id, e);
+  }
+}
+
 /** Set the green/yellow badge on a routine's title. Skips the write if it's already right. Never fails the caller. */
 async function putBadge(client: HevyClient, routine: Routine, badge: string | null) {
   const title = withBadge(routine.title, badge);
@@ -270,7 +289,8 @@ export async function canUndo(userId: string, c: ChangeRecord, recent?: ChangeRe
  */
 export async function redoChange(userId: string, changeId: string, client = new HevyClient(userId)) {
   const c = await getChange(userId, changeId);
-  if (!c || c.status !== "undone") throw new Error("Only an undone change can be redone.");
+  // Undone changes, and sessions that changed no weights (nothing to undo first).
+  if (!c || (c.status !== "undone" && c.status !== "nochange")) throw new Error("Only an undone change can be redone.");
   const newest = (await listChanges(userId, 60)).find((x) => x.routineId === c.routineId);
   if (newest?.id !== c.id) throw new Error("Only the latest change to a routine can be redone.");
   await saveChange({ ...c, status: "rejected", error: "redone" });
