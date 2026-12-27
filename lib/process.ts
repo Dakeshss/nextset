@@ -190,8 +190,9 @@ export async function refreshRoutines(userId: string, client = new HevyClient(us
   if (minAgeMs && user.routinesRefreshedAt && Date.now() - Date.parse(user.routinesRefreshedAt) < minAgeMs) return { updated: 0, removed: 0 };
   const current = await getRules(userId);
   const ids = Object.keys(current.routines);
-  if (!ids.length) return { updated: 0, removed: 0 };
-  const live = new Map((await client.listRoutines()).map((r) => [r.id, r]));
+  const all = await client.listRoutines();
+  const live = new Map(all.map((r) => [r.id, r]));
+  const otherRoutines = all.filter((r) => !current.routines[r.id]).map((r) => ({ id: r.id, title: r.title }));
   const built: RoutineRules[] = [];
   const gone = new Set<string>();
   for (const id of ids) {
@@ -225,7 +226,7 @@ export async function refreshRoutines(userId: string, client = new HevyClient(us
       rec.routines[b.routineId] = { ...b, enabled: latest?.enabled ?? b.enabled };
     }
   });
-  await patchUser(userId, { routinesRefreshedAt: new Date().toISOString() });
+  await patchUser(userId, { routinesRefreshedAt: new Date().toISOString(), otherRoutines });
   return { updated: built.length, removed };
 }
 

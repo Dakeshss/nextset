@@ -5,7 +5,7 @@ import { summarizeSets, when } from "@/lib/format";
 import { canUndo } from "@/lib/process";
 import { RULE_LABELS } from "@/lib/rules/guess";
 import { requireUser } from "@/lib/session";
-import { getRules, listChanges, type ChangeRecord } from "@/lib/store";
+import { getRules, getUser, listChanges, type ChangeRecord } from "@/lib/store";
 import type { Units } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -77,6 +77,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const user = await requireUser();
   // Pick up edits made to routines in Hevy on every visit (30 s guard against double loads).
   if (!sp.refreshed) await refreshRoutines(user.userId, undefined, 30_000).catch((e) => console.error("refreshRoutines", e));
+  const fresh = (await getUser(user.userId)) ?? user;
   const [rules, changes] = await Promise.all([getRules(user.userId), listChanges(user.userId, 40)]);
   const routines = Object.values(rules.routines).sort((a, b) => a.title.localeCompare(b.title));
   const applied = changes.filter((c) => c.status === "applied").reduce((n, c) => n + c.items.filter((i) => i.changed).length, 0);
@@ -164,6 +165,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             </Link>
           </div>
         </div>
+        {(fresh.otherRoutines ?? []).filter((o) => !rules.routines[o.id]).length > 0 && (
+          <div className="notice">
+            New in Hevy: <b>{(fresh.otherRoutines ?? []).filter((o) => !rules.routines[o.id]).map((o) => o.title).join(", ")}</b>. NextSet only manages routines you pick. <Link href="/setup">Add it</Link>
+          </div>
+        )}
         {routines.length === 0 && <div className="card muted">No routines yet. <Link href="/setup">Pick some</Link>.</div>}
         {routines.map((r) => (
           <div className="card row" key={r.routineId}>

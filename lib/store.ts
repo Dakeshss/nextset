@@ -81,6 +81,8 @@ export interface UserRecord {
   connectedAt: string;
   lastSyncAt?: string;
   routinesRefreshedAt?: string;
+  /** Routines in Hevy that NextSet isn't set up for, from the last refresh. */
+  otherRoutines?: Array<{ id: string; title: string }>;
   setupDone?: boolean;
   disconnected?: boolean;
 }

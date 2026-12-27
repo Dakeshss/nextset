@@ -241,3 +241,14 @@ describe("left/right pairs", () => {
     expect(ex[1].notes).toMatch(/NextSet: \(right\)/);
   });
 });
+
+describe("new routines in Hevy", () => {
+  it("are listed for the dashboard but not managed until picked", async () => {
+    await manage();
+    hevy.routines.set("R2", { id: "R2", title: "Arms", exercises: [] });
+    await refreshRoutines("U1", client());
+    expect((await getRules("U1")).routines.R2).toBeUndefined();
+    const { getUser } = await import("../lib/store");
+    expect((await getUser("U1"))!.otherRoutines).toEqual([{ id: "R2", title: "Arms" }]);
+  });
+});
