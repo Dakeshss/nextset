@@ -298,3 +298,18 @@ describe("equipment-aware weights", () => {
     expect(progress(ex(60), top(60), { ...rule, increment: 5, seenKg: [60, 62.5] }, {}, "kg").sets[0].weight_kg).toBe(65);
   });
 });
+
+describe("double progression deload", () => {
+  it("writes the rep range, never a target left over from a linear rule", () => {
+    const rule = { kind: "double" as const, increment: 2.5, roundStep: 2.5, repMin: 8, repMax: 12, targetReps: 5 };
+    const ex = { exercise_template_id: "X", sets: [11, 7].map((reps) => ({ type: "normal", weight_kg: 53, reps })) };
+    const done = { exercise_template_id: "X", sets: [7, 7].map((reps) => ({ type: "normal", weight_kg: 53, reps })) };
+    const r = progress(ex, done, rule, { fails: 1 }, "kg");
+    expect(r.reason).toMatch(/deload/);
+    for (const s of r.sets) {
+      expect(s.weight_kg).toBe(47.5);
+      expect(s.rep_range).toEqual({ start: 8, end: 12 });
+      expect(s.reps).toBe(8);
+    }
+  });
+});

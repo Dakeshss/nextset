@@ -112,22 +112,33 @@ function deloadOrCount(c: Ctx, missMsg: string, defaultLimit: number): ProgressR
   if (fails >= limit) {
     const pct = c.rule.deloadPct ?? 0.1;
     const kg = round(c, c.base * (1 - pct));
-    return result(c, setWorkingWeight(c.routine.sets, kg, c.rule.targetReps), `${missMsg} Missed ${fails} sessions in a row, so deload ${Math.round(pct * 100)}% to ${w(c, kg)}.`, { ...c.state, fails: 0 });
+    // Double progression keeps its rep range on a deload; a target left over from an earlier linear rule must not leak in.
+    const sets = c.rule.kind === "double" ? withRange(c, setWorkingWeight(c.routine.sets, kg)) : setWorkingWeight(c.routine.sets, kg, c.rule.targetReps);
+    return result(c, sets, `${missMsg} Missed ${fails} sessions in a row, so deload ${Math.round(pct * 100)}% to ${w(c, kg)}.`, { ...c.state, fails: 0 });
   }
   return hold(c, `${missMsg} Holding ${w(c, c.base)} (miss ${fails} of ${limit}).`, { ...c.state, fails });
 }
 
-function doubleProgression(c: Ctx): ProgressResult {
+/** The rep range double progression works in: the rule's, else the routine's, else 8-12. */
+function repRange(c: Ctx): { min: number; max: number } {
   const range = workingSets(c.routine.sets)[0]?.rep_range;
-  const min = c.rule.repMin ?? range?.start ?? 8;
-  const max = c.rule.repMax ?? range?.end ?? 12;
+  return { min: c.rule.repMin ?? range?.start ?? 8, max: c.rule.repMax ?? range?.end ?? 12 };
+}
+
+/** Write the range itself into Hevy, so a set shows "8-12" rather than a bare number. Ranges already there are kept. */
+function withRange(c: Ctx, sets: RoutineSet[]): RoutineSet[] {
+  const { min, max } = repRange(c);
+  return sets.map((s) => (isWorking(s) && !s.rep_range ? { ...s, reps: min, rep_range: { start: min, end: max } } : s));
+}
+
+function doubleProgression(c: Ctx): ProgressResult {
+  const { min, max } = repRange(c);
   const allTop = c.perf.length >= c.plannedCount && c.perf.every((s) => (s.reps ?? 0) >= max);
   const anyBelow = c.perf.some((s) => (s.reps ?? 0) < min) || c.perf.length < c.plannedCount;
   const did = `Did ${repsList(c.perf)} at ${w(c, c.base)} (range ${min}-${max}).`;
   if (allTop) {
     const kg = round(c, c.base + inc(c));
-    // Write the range itself into Hevy, so the set shows "8-12" rather than a bare "8".
-    const sets = setWorkingWeight(c.routine.sets, kg, min).map((s) => (isWorking(s) && !s.rep_range ? { ...s, rep_range: { start: min, end: max } } : s));
+    const sets = withRange(c, setWorkingWeight(c.routine.sets, kg));
     return result(c, sets, `${did} Top of the range on every set. Next: ${w(c, kg)}, aim for ${min}-${max} reps.`, { ...c.state, fails: 0 });
   }
   if (anyBelow) return deloadOrCount(c, `${did} Below ${min} reps.`, 2);

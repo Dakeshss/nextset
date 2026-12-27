@@ -78,7 +78,7 @@ If a webhook doesn't arrive, opening the dashboard or the hourly check picks the
 
 ## Engineering
 
-- **92 unit tests**: every rule in kg and lb, crashes before and after the Hevy write, duplicate webhooks, token refresh races, undo, redo, and left/right pairs.
+- **94 unit tests**: every rule in kg and lb, crashes before and after the Hevy write, duplicate webhooks, token refresh races, undo, redo, and left/right pairs.
 - **29 browser checks** ([`scripts/e2e.mjs`](scripts/e2e.mjs)) that run the whole flow against a mock Hevy, plus 7 for the simulator.
 - **Fast pages:** 300 saved workouts load in 2 storage requests instead of 601 ([`bench/latency.ts`](bench/latency.ts), simulated latency).
 - **Secure:** tokens encrypted with AES-256-GCM, signed webhooks, sessions that expire and can be revoked on every device.

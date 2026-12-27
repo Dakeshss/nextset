@@ -185,13 +185,24 @@ export async function previewRoutine(userId: string, routineId: string, client =
   const workout = await client.lastWorkoutFor(routineId);
   if (!workout) return { workout: null, items: [] as ChangeItem[], written: null };
   // Already handled: show what was really written. Running the rules on it again would count the session twice.
-  const prior = (await listChanges(userId, 60)).find((c) => c.workoutId === workout.id);
+  const runs = (await listChanges(userId, 60)).filter((c) => c.workoutId === workout.id && c.routineId === routineId);
+  const prior = runs[0];
   if (prior && (prior.status === "applied" || prior.status === "applying" || prior.status === "nochange" || prior.status === "pending")) {
     return { workout, items: prior.items, written: prior.status };
   }
   const routine = await client.getRoutine(routineId);
   const filled = await buildRoutineRules(client, routine, managed, user.units);
+  // Undone: show what Redo would do, from the state before this workout was first counted.
+  if (runs.length) rewindState(filled, runs[runs.length - 1]);
   return { workout, items: await computeItems(client, routine, workout, filled, user.units, false), written: null };
+}
+
+/** Put each exercise's rule state (miss counts, GZCLP stage) back to before a change was made. */
+function rewindState(rr: RoutineRules, change: ChangeRecord) {
+  for (const it of change.items) {
+    const k = exerciseKey(it.index, it.templateId);
+    if (rr.exercises[k]) rr.exercises[k] = { ...rr.exercises[k], state: it.prevState };
+  }
 }
 
 /** Claim a workout. A claim left behind by a run that died over 3 minutes ago can be taken over. */
@@ -353,11 +364,7 @@ export async function redoChange(userId: string, changeId: string, client = new 
   const first = runs[runs.length - 1] ?? c;
   await updateRules(userId, (rec) => {
     const rr = rec.routines[c.routineId];
-    if (!rr) return;
-    for (const it of first.items) {
-      const k = exerciseKey(it.index, it.templateId);
-      if (rr.exercises[k]) rr.exercises[k].state = it.prevState;
-    }
+    if (rr) rewindState(rr, first);
   });
   for (const r of runs) if (r.status === "undone" || r.status === "nochange") await saveChange({ ...((await getChange(userId, r.id)) ?? r), status: "rejected", error: "redone" });
   await getKV().delete(keys.processed(userId, c.workoutId));

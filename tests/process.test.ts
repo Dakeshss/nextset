@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HevyClient } from "../lib/hevy";
 import { approveChange, buildRoutineRules, previewRoutine, processWorkout, redoChange, refreshRoutines, setRoutineStatus, syncUser, undoChange } from "../lib/process";
-import { getRules, listChanges, MemoryKV, saveUser, setKV, updateRules, type UserRecord } from "../lib/store";
+import { getRules, listChanges, MemoryKV, saveUser, setKV, updateRules, type UserRecord, getKV, keys } from "../lib/store";
 import type { ExerciseTemplate, Routine, Workout } from "../lib/types";
 
 class FakeHevy {
@@ -455,6 +455,19 @@ describe("equipment learning", () => {
 });
 
 describe("preview", () => {
+  it("after an undo, doesn't count the same session twice", async () => {
+    await manage();
+    hevy.workouts.set("W1", workout("W1", [7, 7, 7], [5, 5, 5, 5, 4])); // bench misses
+    expect((await processWorkout("U1", "W1", client())).status).toBe("nochange");
+    // The same workout processed a second time (as an early version of Redo did), then undone.
+    await getKV().delete(keys.processed("U1", "W1"));
+    const again = await processWorkout("U1", "W1", client());
+    expect(again.status).toBe("applied"); // counted as two misses: a deload
+    await undoChange("U1", again.changeId!, client());
+    const p = (await previewRoutine("U1", "R1", client()))!;
+    expect(p.written).toBeNull();
+    expect(p.items.find((i) => i.templateId === "BENCH")!.reason).toMatch(/miss 1 of 2/);
+  });
   it("shows the next session without writing, then what was really written", async () => {
     await manage();
     hevy.workouts.set("W1", workout("W1", [12, 12, 12], [5, 5, 5, 5, 4]));
