@@ -291,9 +291,22 @@ export async function redoChange(userId: string, changeId: string, client = new 
   const c = await getChange(userId, changeId);
   // Undone changes, and sessions that changed no weights (nothing to undo first).
   if (!c || (c.status !== "undone" && c.status !== "nochange")) throw new Error("Only an undone change can be redone.");
-  const newest = (await listChanges(userId, 60)).find((x) => x.routineId === c.routineId);
+  const recent = await listChanges(userId, 60);
+  const newest = recent.find((x) => x.routineId === c.routineId);
   if (newest?.id !== c.id) throw new Error("Only the latest change to a routine can be redone.");
-  await saveChange({ ...c, status: "rejected", error: "redone" });
+  // One session must only ever count once: put every exercise's rule state back to how it was
+  // before this workout was first processed (earlier runs of the same workout included).
+  const runs = recent.filter((x) => x.workoutId === c.workoutId && x.routineId === c.routineId);
+  const first = runs[runs.length - 1] ?? c;
+  await updateRules(userId, (rec) => {
+    const rr = rec.routines[c.routineId];
+    if (!rr) return;
+    for (const it of first.items) {
+      const k = exerciseKey(it.index, it.templateId);
+      if (rr.exercises[k]) rr.exercises[k].state = it.prevState;
+    }
+  });
+  for (const r of runs) if (r.status === "undone" || r.status === "nochange") await saveChange({ ...((await getChange(userId, r.id)) ?? r), status: "rejected", error: "redone" });
   await getKV().delete(keys.processed(userId, c.workoutId));
   return processWorkout(userId, c.workoutId, client);
 }

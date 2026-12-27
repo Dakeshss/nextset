@@ -407,3 +407,20 @@ describe("redo after fixing a rule", () => {
     await expect(redoChange("U1", first.changeId!, client())).rejects.toThrow();
   });
 });
+
+describe("redo never counts a session twice", () => {
+  it("redoing a no-change session (twice) keeps the miss count at 1", async () => {
+    await manage();
+    hevy.workouts.set("W1", workout("W1", [7, 7, 7], [5, 5, 5, 5, 4])); // below range + a linear miss
+    const r1 = await processWorkout("U1", "W1", client());
+    expect(r1.status).toBe("nochange");
+    const state = async () => Object.fromEntries(Object.values((await getRules("U1")).routines.R1.exercises).map((e) => [e.templateId, e.state]));
+    const after1 = await state();
+    const r2 = await redoChange("U1", r1.changeId!, client());
+    expect(r2.status).toBe("nochange");
+    const r3 = await redoChange("U1", r2.changeId!, client());
+    expect(r3.status).toBe("nochange");
+    expect(await state()).toEqual(after1);
+    expect(hevy.routines.get("R1")!.exercises[0].sets[1].weight_kg).toBe(60); // never deloaded
+  });
+});
