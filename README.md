@@ -19,6 +19,9 @@ Long-time Hevy users keep asking for the same thing: progression on *their own* 
 - **Real plates:** rounds to 2.5 kg or 5 lb on barbells, 2 kg dumbbells, and 5 kg jumps for lower-body barbell lifts. Everything is adjustable, in kg or lb.
 - **Explains itself:** each change adds a `NextSet:` line to the exercise note, such as *"Did 12, 12, 12 at 60 kg (range 8-12). Next: 62.5 kg."* Your own notes stay as they are.
 - **You're in control:** a feed shows before and after for every change. Undo puts back exactly what NextSet changed and keeps edits you made in Hevy since. With "ask me first", every change waits for your approval.
+- **Single-arm and single-leg tracking (Hevy can't do this):** add an exercise twice to a routine and NextSet treats the copies as left and right. Each side progresses on its own reps, they can be kept at the same weight (the stronger side waits for the weaker one), and the Progress page shows the gap between them. Sides can also be set by hand.
+- **Progress page:** for every exercise, how often you beat your last session (more weight, or more reps at the same weight), a dated timeline, a target-weight chart, best estimated 1RM, streaks and stall warnings. A public example is at [/demo](https://nextset-hevy.netlify.app/demo).
+- **Follows your routine edits:** add, remove, reorder or rename exercises in Hevy and the dashboard picks it up on your next visit. Rules and progress stay with each exercise, even if it moves.
 - **Stall flags:** if an exercise's estimated 1RM hasn't improved in 3 sessions, NextSet suggests a deload. It never acts on a stall by itself.
 - **Safe edits:** only working-set weights and reps change. Warm-ups, drop sets, supersets, rest times and notes are preserved.
 - **Reliable:** webhook signatures are verified, duplicate deliveries are ignored, refresh tokens are rotated without races, and an hourly sync catches any missed webhook.
@@ -49,7 +52,8 @@ Long-time Hevy users keep asking for the same thing: progression on *their own* 
 - Next.js 15 (App Router, server actions) on Netlify
 - Netlify Blobs for storage (no database to set up). Tokens are encrypted with AES-256-GCM.
 - A scheduled Netlify Function (`netlify/functions/sync.mts`) runs hourly as a catch-up
-- 47 tests with Vitest: every rule in kg and lb, routine field preservation, duplicate webhooks, ask-first, undo and sync
+- 62 tests with Vitest: every rule in kg and lb, routine field preservation, duplicate webhooks, ask-first, undo, sync, routine refresh, left/right pairs and progress stats
+- A 24-check browser test (`scripts/e2e.mjs`) runs the whole flow against a mock Hevy
 
 ```bash
 npm install

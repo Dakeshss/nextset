@@ -107,3 +107,8 @@ details { border-bottom: 1px solid var(--line); padding: 12px 0; }
 .sessions { border: 0; padding: 0; margin-top: 12px; }
 .sessions summary { color: var(--muted); font-weight: 500; }
 .sessions table { margin-top: 8px; }
+.side-tag { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 600; background: rgba(200, 245, 96, 0.12); color: var(--accent); border: 1px solid rgba(200, 245, 96, 0.35); vertical-align: middle; }
+.lr { display: grid; gap: 8px; margin-top: 10px; }
+.lr-row { display: grid; grid-template-columns: 52px 1fr 76px; gap: 10px; align-items: center; }
+.lr-bar { height: 10px; border-radius: 6px; background: var(--panel-2); overflow: hidden; }
+.lr-bar > span { display: block; height: 100%; background: var(--accent); border-radius: 6px; }

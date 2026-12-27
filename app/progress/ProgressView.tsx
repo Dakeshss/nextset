@@ -1,5 +1,5 @@
 import { summarizeSets } from "@/lib/format";
-import type { ExerciseProgress, Outcome, ProgressSummary } from "@/lib/progress";
+import type { ExerciseProgress, Outcome, ProgressSummary, SidePair } from "@/lib/progress";
 import { RULE_LABELS } from "@/lib/rules/guess";
 import type { Units } from "@/lib/types";
 import { fmt, toUnit } from "@/lib/units";
@@ -42,7 +42,10 @@ function ExerciseCard({ ex, units }: { ex: ExerciseProgress; units: Units }) {
     <div className="card">
       <div className="row" style={{ alignItems: "flex-start" }}>
         <div>
-          <h3 style={{ margin: 0 }}>{ex.title}</h3>
+          <h3 style={{ margin: 0 }}>
+            {ex.title}
+            {ex.side && <span className="side-tag">{ex.side === "left" ? "Left" : "Right"}</span>}
+          </h3>
           <div className="muted small">
             {RULE_LABELS[ex.ruleKind]} · next: {summarizeSets(ex.current, units)}
           </div>
@@ -108,6 +111,36 @@ function ExerciseCard({ ex, units }: { ex: ExerciseProgress; units: Units }) {
   );
 }
 
+function PairCard({ p, units }: { p: SidePair; units: Units }) {
+  const hi = Math.max(p.leftKg ?? 0, p.rightKg ?? 0) || 1;
+  const pct = Math.round(p.gap * 100);
+  const row = (label: string, kg: number | null) => (
+    <div className="lr-row small">
+      <span>{label}</span>
+      <div className="lr-bar">
+        <span style={{ width: `${((kg ?? 0) / hi) * 100}%` }} />
+      </div>
+      <span style={{ textAlign: "right" }}>{fmt(kg == null ? null : Math.round(kg * 2) / 2, units)}</span>
+    </div>
+  );
+  return (
+    <div className="card">
+      <div className="row">
+        <h3 style={{ margin: 0 }}>{p.title}</h3>
+        <span className={pct >= 10 ? "down small" : "muted small"}>{p.weaker ? `${p.weaker === "left" ? "Left" : "Right"} ${pct}% weaker` : "Even"}</span>
+      </div>
+      <div className="lr">
+        {row("Left", p.leftKg)}
+        {row("Right", p.rightKg)}
+      </div>
+      <div className="muted small" style={{ marginTop: 8 }}>
+        Estimated 1RM from your latest sets. Hit rate: left {Math.round(p.left.hitRate * 100)}%, right {Math.round(p.right.hitRate * 100)}%.
+        {pct >= 10 && " A gap over 10% is worth closing: start each session with the weaker side and match its reps on the other."}
+      </div>
+    </div>
+  );
+}
+
 export default function ProgressView({ summary, units }: { summary: ProgressSummary; units: Units }) {
   if (summary.exercises.length === 0) {
     return <div className="card muted">No sessions yet. Save a workout from a managed routine in Hevy and your progress shows up here.</div>;
@@ -139,8 +172,17 @@ export default function ProgressView({ summary, units }: { summary: ProgressSumm
           </span>
         ))}
       </div>
+      {summary.pairs.length > 0 && (
+        <>
+          <h2 style={{ margin: "8px 0 0" }}>Left vs right</h2>
+          {summary.pairs.map((p) => (
+            <PairCard key={p.templateId} p={p} units={units} />
+          ))}
+          <h2 style={{ margin: "8px 0 0" }}>Every exercise</h2>
+        </>
+      )}
       {summary.exercises.map((ex) => (
-        <ExerciseCard key={ex.templateId} ex={ex} units={units} />
+        <ExerciseCard key={ex.key} ex={ex} units={units} />
       ))}
     </div>
   );

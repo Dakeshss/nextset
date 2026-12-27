@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { saveRoutineRules } from "@/app/actions";
 import { refreshRoutines } from "@/lib/process";
+import { autoSides, resolveSide, SIDE_LABEL } from "@/lib/sides";
 import { RULE_LABELS } from "@/lib/rules/guess";
 import { requireUser } from "@/lib/session";
 import { getRules } from "@/lib/store";
@@ -19,6 +20,7 @@ export default async function RoutineRulesPage({ params, searchParams }: { param
   const rr = (await getRules(user.userId)).routines[id];
   if (!rr) notFound();
   const entries = Object.entries(rr.exercises).sort((a, b) => a[1].index - b[1].index);
+  const auto = autoSides(entries.map(([, e]) => ({ exercise_template_id: e.templateId })));
   const u = user.units;
 
   return (
@@ -31,6 +33,9 @@ export default async function RoutineRulesPage({ params, searchParams }: { param
       <p className="muted">
         Increments and rounding are in {u}. Only the fields the chosen rule uses matter; the rest are ignored.
       </p>
+      <p className="muted small">
+        Tracking one arm or leg at a time? Add the exercise twice in your Hevy routine: NextSet treats the first as left and the second as right, progresses each on its own reps, and shows the gap between them on the Progress page.
+      </p>
       <form action={saveRoutineRules} className="stack">
         <input type="hidden" name="routineId" value={id} />
         <div className="card">
@@ -41,7 +46,10 @@ export default async function RoutineRulesPage({ params, searchParams }: { param
         {entries.map(([k, er]) => (
           <div className="card" key={k}>
             <div className="row">
-              <b>{er.title}</b>
+              <b>
+                {er.title}
+                {resolveSide(er, auto) && <span className="side-tag">{SIDE_LABEL[resolveSide(er, auto)!]}</span>}
+              </b>
               <span className="muted small">{er.state.fails ? `${er.state.fails} miss(es) in a row` : er.state.stage ? `stage ${er.state.stage + 1}` : ""}</span>
             </div>
             <div className="fields">
@@ -91,6 +99,23 @@ export default async function RoutineRulesPage({ params, searchParams }: { param
                 </select>
               </div>
             </div>
+            <div className="fields" style={{ marginTop: 12 }}>
+              <div>
+                <label htmlFor={`${k}__side`}>Single arm / leg</label>
+                <select id={`${k}__side`} name={`${k}__side`} defaultValue={er.side ?? "auto"}>
+                  <option value="auto">Auto{auto.get(er.index) ? ` (${SIDE_LABEL[auto.get(er.index)!].toLowerCase()})` : " (both sides)"}</option>
+                  <option value="left">Left side</option>
+                  <option value="right">Right side</option>
+                  <option value="none">Both sides</option>
+                </select>
+              </div>
+            </div>
+            {resolveSide(er, auto) && (
+              <label className="check" style={{ marginTop: 8 }}>
+                <input type="hidden" name={`${k}__keepEvenShown`} value="1" />
+                <input type="checkbox" name={`${k}__keepEven`} defaultChecked={er.keepEven !== false} /> <span className="small">Keep this side at the same weight as the other side</span>
+              </label>
+            )}
             <label className="check" style={{ marginTop: 12 }}>
               <input type="checkbox" name={`${k}__askFirst`} defaultChecked={!!er.rule.askFirst} /> <span className="small">Ask me first for this exercise</span>
             </label>

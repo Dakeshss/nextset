@@ -64,6 +64,14 @@ export interface ExerciseEdit {
   note: string | null;
   /** Set the note exactly (used by undo) instead of merging a NextSet line. */
   exactNote?: boolean;
+  /** Which copy of this exercise it was (0 = first), for routines that list it twice. */
+  occurrence?: number;
+}
+
+/** How many earlier exercises in the list share this one's template. */
+export function occurrenceOf(exercises: { exercise_template_id: string }[], index: number): number {
+  const id = exercises[index]?.exercise_template_id;
+  return exercises.slice(0, index).filter((e) => e.exercise_template_id === id).length;
 }
 
 /** Apply edits to a fresh copy of the routine. Edits whose exercise moved are matched by template id. */
@@ -72,7 +80,9 @@ export function applyEdits(routine: Routine, edits: ExerciseEdit[]): Routine {
   for (const e of edits) {
     let target = next.exercises[e.index];
     if (!target || target.exercise_template_id !== e.exercise_template_id) {
-      target = next.exercises.find((x) => x.exercise_template_id === e.exercise_template_id) as RoutineExercise;
+      // The routine changed since: find the same copy of this exercise (left stays left).
+      const copies = next.exercises.filter((x) => x.exercise_template_id === e.exercise_template_id);
+      target = (copies[e.occurrence ?? 0] ?? copies[0]) as RoutineExercise;
     }
     if (!target) continue;
     target.sets = e.sets.map((s) => ({ ...s }));

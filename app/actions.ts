@@ -65,6 +65,9 @@ export async function saveRoutineRules(form: FormData) {
         tier: p("tier") === "T2" ? "T2" : "T1",
         askFirst: p("askFirst") === "on",
       };
+      const side = String(p("side") ?? "auto");
+      er.side = side === "left" || side === "right" || side === "none" ? side : undefined;
+      if (p("keepEvenShown")) er.keepEven = p("keepEven") === "on";
       const kindChanged = kind !== er.rule.kind;
       er.rule = rule;
       if (kindChanged) er.state = {};

@@ -52,7 +52,7 @@ describe("progress", () => {
   });
   it("demo data runs through the real engine", () => {
     const s = summarize(demoChanges());
-    expect(s.exercises).toHaveLength(4);
+    expect(s.exercises).toHaveLength(6);
     expect(s.hits).toBeGreaterThan(5);
     expect(s.exercises.some((e) => e.sessions.some((x) => x.outcome === "deload" || x.outcome === "missed"))).toBe(true);
   });

@@ -213,3 +213,31 @@ describe("refreshRoutines", () => {
     expect((await getRules("U1")).routines.R1).toBeUndefined();
   });
 });
+
+describe("left/right pairs", () => {
+  it("progresses each side from its own sets, keeps them even, and writes to the right copy", async () => {
+    hevy.templates.ROW = { id: "ROW", title: "Seated Row (Machine)", type: "weight_reps", equipment: "machine", primary_muscle_group: "upper_back" };
+    const row = (i: number) => ({ index: i, title: "Seated Row (Machine)", exercise_template_id: "ROW", superset_id: null, rest_seconds: 90, notes: null, sets: [1, 2, 3].map(() => ({ type: "normal", weight_kg: 30, reps: null, rep_range: { start: 8, end: 12 } })) });
+    hevy.routines.set("R1", { id: "R1", title: "Upper", exercises: [row(0), row(1)] });
+    const rr = await buildRoutineRules(client(), hevy.routines.get("R1")!, undefined, "kg");
+    await updateRules("U1", (r) => { r.routines.R1 = rr; });
+    const w = (id: string, left: number[], right: number[]): Workout => ({ id, title: "Upper", routine_id: "R1", start_time: "2026-12-21T09:00:00Z", exercises: [
+      { exercise_template_id: "ROW", sets: left.map((r) => ({ type: "normal", weight_kg: 30, reps: r })) },
+      { exercise_template_id: "ROW", sets: right.map((r) => ({ type: "normal", weight_kg: 30, reps: r })) },
+    ] });
+    // Left tops the range, right doesn't: left waits.
+    hevy.workouts.set("W1", w("W1", [12, 12, 12], [10, 10, 9]));
+    expect((await processWorkout("U1", "W1", client())).status).toBe("nochange");
+    const c1 = (await listChanges("U1", 5))[0];
+    expect(c1.items.map((i) => i.side)).toEqual(["left", "right"]);
+    expect(c1.items[0].heldForSide).toBe(true);
+    // Both top it: both go up, each copy updated.
+    hevy.workouts.set("W2", w("W2", [12, 12, 12], [12, 12, 12]));
+    expect((await processWorkout("U1", "W2", client())).status).toBe("applied");
+    const ex = hevy.puts.at(-1)!.body.routine.exercises;
+    expect(ex[0].sets[0].weight_kg).toBeGreaterThan(30);
+    expect(ex[1].sets[0].weight_kg).toBe(ex[0].sets[0].weight_kg);
+    expect(ex[0].notes).toMatch(/NextSet: \(left\)/);
+    expect(ex[1].notes).toMatch(/NextSet: \(right\)/);
+  });
+});

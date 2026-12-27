@@ -25,6 +25,8 @@ export interface SessionPoint {
 }
 
 export interface ExerciseProgress {
+  key: string;
+  side?: "left" | "right";
   templateId: string;
   title: string;
   ruleKind: RuleKind;
@@ -48,6 +50,25 @@ export interface ProgressSummary {
   hitRate: number;
   progressing: number; // exercises whose target went up overall
   exercises: ExerciseProgress[];
+  pairs: SidePair[];
+}
+
+export interface SidePair {
+  templateId: string;
+  title: string;
+  left: ExerciseProgress;
+  right: ExerciseProgress;
+  /** Latest estimated 1RM (or target weight if no logged sets yet) per side. */
+  leftKg: number | null;
+  rightKg: number | null;
+  /** How much weaker the weaker side is, 0..1. */
+  gap: number;
+  weaker?: "left" | "right";
+}
+
+function latestStrength(ex: ExerciseProgress): number | null {
+  for (let i = ex.sessions.length - 1; i >= 0; i--) if (ex.sessions[i].e1rmKg != null) return ex.sessions[i].e1rmKg;
+  return ex.currentKg;
 }
 
 const EPS = 0.01;
@@ -85,12 +106,14 @@ export function summarize(changes: ChangeRecord[]): ProgressSummary {
     for (const item of c.items) {
       if (item.ruleKind === "hold" && !item.changed) continue;
       if (topKg(item.before) == null && topKg(item.after) == null) continue; // timed or bodyweight
-      let ex = byExercise.get(item.templateId);
+      const key = `${item.templateId}:${item.side ?? ""}`;
+      let ex = byExercise.get(key);
       if (!ex) {
-        ex = { templateId: item.templateId, title: item.title, ruleKind: item.ruleKind, sessions: [], hits: 0, total: 0, hitRate: 0, streak: 0, startKg: topKg(item.before), currentKg: null, current: [], bestE1rmKg: null, lastDate: c.createdAt };
-        byExercise.set(item.templateId, ex);
+        ex = { key, side: item.side, templateId: item.templateId, title: item.title, ruleKind: item.ruleKind, sessions: [], hits: 0, total: 0, hitRate: 0, streak: 0, startKg: topKg(item.before), currentKg: null, current: [], bestE1rmKg: null, lastDate: c.createdAt };
+        byExercise.set(key, ex);
       }
       let outcome = classify(item);
+      if (item.heldForSide) outcome = "hit"; // earned the jump; waiting for the other side
       // Same weight but more total reps than last time is progress too (double progression).
       const prev = ex.sessions.at(-1);
       if ((outcome === "held" || outcome === "missed") && prev?.done?.length && item.done?.length) {
@@ -139,6 +162,15 @@ export function summarize(changes: ChangeRecord[]): ProgressSummary {
     return ex;
   });
   exercises.sort((a, b) => b.lastDate.localeCompare(a.lastDate) || a.title.localeCompare(b.title));
+  const pairs: SidePair[] = [];
+  for (const l of exercises.filter((e) => e.side === "left")) {
+    const r = exercises.find((e) => e.side === "right" && e.templateId === l.templateId);
+    if (!r) continue;
+    const leftKg = latestStrength(l), rightKg = latestStrength(r);
+    const hi = Math.max(leftKg ?? 0, rightKg ?? 0);
+    const gap = leftKg != null && rightKg != null && hi > 0 ? Math.abs(leftKg - rightKg) / hi : 0;
+    pairs.push({ templateId: l.templateId, title: l.title, left: l, right: r, leftKg, rightKg, gap, weaker: gap < 0.005 ? undefined : (leftKg ?? 0) < (rightKg ?? 0) ? "left" : "right" });
+  }
   const sessions = exercises.reduce((n, e) => n + e.total, 0);
   const hits = exercises.reduce((n, e) => n + e.hits, 0);
   return {
@@ -148,5 +180,6 @@ export function summarize(changes: ChangeRecord[]): ProgressSummary {
     hitRate: sessions ? hits / sessions : 0,
     progressing: exercises.filter((e) => e.startKg != null && e.currentKg != null && e.currentKg > e.startKg + EPS).length,
     exercises,
+    pairs,
   };
 }

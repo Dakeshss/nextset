@@ -91,6 +91,10 @@ export interface ExerciseRule {
   index: number;
   rule: RuleConfig;
   state: RuleState;
+  /** Left/right tracking. Unset means auto (same exercise twice in a routine). */
+  side?: "left" | "right" | "none";
+  /** For a left/right pair: keep both at the same weight (default on). */
+  keepEven?: boolean;
 }
 
 export interface RoutineRules {
@@ -118,6 +122,9 @@ export interface ChangeItem {
   nextState: RuleState;
   /** Working sets as logged (weight, reps, RPE). Older records don't have it. */
   done?: Array<{ weight_kg: number | null; reps: number | null; rpe?: number | null }>;
+  side?: "left" | "right";
+  /** This side earned a jump but is waiting for the other side. */
+  heldForSide?: boolean;
 }
 
 export type ChangeStatus = "applied" | "pending" | "undone" | "rejected" | "nochange" | "error";

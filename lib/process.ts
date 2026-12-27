@@ -1,9 +1,10 @@
 import { randomId } from "./crypto";
 import { HevyClient } from "./hevy";
-import { applyEdits, pairExercises, toPutBody, type ExerciseEdit } from "./routine";
+import { applyEdits, occurrenceOf, pairExercises, toPutBody, type ExerciseEdit } from "./routine";
 import { progress } from "./rules/engine";
 import { guessRule } from "./rules/guess";
 import { isStalled } from "./rules/stall";
+import { autoSides, evenOutSides, resolveSide, SIDE_LABEL } from "./sides";
 import { getChange, getKV, getRules, getUser, getVersion, keys, listChanges, saveChange, saveUser, saveVersion, updateRules, type ChangeItem, type ChangeRecord, type ExerciseRule, type RoutineRules } from "./store";
 import type { Routine } from "./types";
 import { fmt } from "./units";
@@ -59,12 +60,14 @@ export async function processWorkout(userId: string, workoutId: string, client =
     const filled = await buildRoutineRules(client, routine, managed, user.units);
 
     const items: ChangeItem[] = [];
+    const auto = autoSides(routine.exercises);
     let historyCalls = 0;
     for (const { index, routineEx, done } of pairExercises(routine, workout)) {
       const er = filled.exercises[exerciseKey(index, routineEx.exercise_template_id)];
       if (!er) continue;
       const r = progress(routineEx, done, er.rule, er.state, user.units);
-      const item: ChangeItem = { index, templateId: er.templateId, title: er.title, ruleKind: er.rule.kind, changed: r.changed, before: routineEx.sets, after: r.sets, reason: r.reason, prevState: er.state, nextState: r.state, done: done.sets.filter((x) => !x.type || x.type === "normal" || x.type === "failure").filter((x) => x.reps != null).map((x) => ({ weight_kg: x.weight_kg ?? null, reps: x.reps ?? null, rpe: x.rpe ?? null })) };
+      const side = resolveSide(er, auto);
+      const item: ChangeItem = { side, index, templateId: er.templateId, title: er.title, ruleKind: er.rule.kind, changed: r.changed, before: routineEx.sets, after: r.sets, reason: r.reason, prevState: er.state, nextState: r.state, done: done.sets.filter((x) => !x.type || x.type === "normal" || x.type === "failure").filter((x) => x.reps != null).map((x) => ({ weight_kg: x.weight_kg ?? null, reps: x.reps ?? null, rpe: x.rpe ?? null })) };
       const raised = r.changed && (r.sets.find((s) => s.type !== "warmup")?.weight_kg ?? 0) > (routineEx.sets.find((s) => s.type !== "warmup")?.weight_kg ?? 0);
       if (er.rule.kind !== "hold" && !raised && historyCalls < 4) {
         historyCalls++;
@@ -77,6 +80,7 @@ export async function processWorkout(userId: string, workoutId: string, client =
       }
       items.push(item);
     }
+    evenOutSides(items, (it) => filled.exercises[exerciseKey(it.index, it.templateId)]?.keepEven !== false, user.units);
 
     // Rule state moves with the session, whether or not the edit is approved.
     await updateRules(userId, (rec) => {
@@ -90,7 +94,7 @@ export async function processWorkout(userId: string, workoutId: string, client =
     });
 
     const changedItems = items.filter((i) => i.changed);
-    const edits: ExerciseEdit[] = changedItems.map((i) => ({ index: i.index, exercise_template_id: i.templateId, sets: i.after, note: i.reason }));
+    const edits: ExerciseEdit[] = changedItems.map((i) => ({ index: i.index, exercise_template_id: i.templateId, sets: i.after, occurrence: occurrenceOf(routine.exercises, i.index), note: i.side && !i.heldForSide ? `(${SIDE_LABEL[i.side].toLowerCase()}) ${i.reason}` : i.reason }));
     const change: ChangeRecord = {
       id: newChangeId(),
       userId,
@@ -157,7 +161,7 @@ export async function undoChange(userId: string, changeId: string, client = new 
   const reverse: ExerciseEdit[] = c.edits.map((e) => {
     const was = snapshot?.exercises[e.index];
     const before = c.items.find((i) => i.index === e.index && i.templateId === e.exercise_template_id)?.before ?? was?.sets ?? e.sets;
-    return { index: e.index, exercise_template_id: e.exercise_template_id, sets: before, note: was?.notes ?? null, exactNote: true };
+    return { index: e.index, exercise_template_id: e.exercise_template_id, sets: before, note: was?.notes ?? null, exactNote: true, occurrence: e.occurrence };
   });
   await client.putRoutine(c.routineId, toPutBody(applyEdits(current, reverse)));
   await updateRules(userId, (rec) => {
