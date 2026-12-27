@@ -160,8 +160,26 @@ export async function getUser(userId: string) {
   return (await getKV().get<UserRecord>(keys.user(userId)))?.value ?? null;
 }
 
+/** Full write. Only for sign-in, which brings fresh tokens. Use patchUser everywhere else. */
 export async function saveUser(u: UserRecord) {
   await getKV().set(keys.user(u.userId), u);
+}
+
+type UserPatch = Partial<Omit<UserRecord, "userId" | "tokens">>;
+
+/**
+ * Change some fields of the user record without touching anything else.
+ * Never writes tokens, so it can't put back a refresh token Hevy has retired.
+ */
+export async function patchUser(userId: string, patch: UserPatch) {
+  const kv = getKV();
+  for (let i = 0; i < 6; i++) {
+    const cur = await kv.get<UserRecord>(keys.user(userId));
+    if (!cur) return;
+    const { tokens: _t, userId: _u, ...safe } = patch as UserPatch & { tokens?: unknown; userId?: unknown };
+    if (await kv.set(keys.user(userId), { ...cur.value, ...safe }, { onlyIfMatch: cur.etag })) return;
+  }
+  throw new Error("Could not save settings, please try again");
 }
 
 export async function listUserIds(): Promise<string[]> {

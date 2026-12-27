@@ -5,7 +5,7 @@ import { progress } from "./rules/engine";
 import { guessRule } from "./rules/guess";
 import { isStalled } from "./rules/stall";
 import { autoSides, evenOutSides, resolveSide, SIDE_LABEL } from "./sides";
-import { getChange, getKV, getRules, getUser, getVersion, keys, listChanges, saveChange, saveUser, saveVersion, updateRules, type ChangeItem, type ChangeRecord, type ExerciseRule, type RoutineRules } from "./store";
+import { getChange, getKV, getRules, getUser, getVersion, keys, listChanges, patchUser, saveChange, saveVersion, updateRules, type ChangeItem, type ChangeRecord, type ExerciseRule, type RoutineRules } from "./store";
 import type { Routine } from "./types";
 import { fmt } from "./units";
 
@@ -225,8 +225,7 @@ export async function refreshRoutines(userId: string, client = new HevyClient(us
       rec.routines[b.routineId] = { ...b, enabled: latest?.enabled ?? b.enabled };
     }
   });
-  const latestUser = await getUser(userId);
-  if (latestUser) await saveUser({ ...latestUser, routinesRefreshedAt: new Date().toISOString() });
+  await patchUser(userId, { routinesRefreshedAt: new Date().toISOString() });
   return { updated: built.length, removed };
 }
 
@@ -247,7 +246,6 @@ export async function syncUser(userId: string, client = new HevyClient(userId)) 
     const r = await processWorkout(userId, w.id, client).catch(() => null);
     if (r && r.status !== "duplicate") processed++;
   }
-  const latest = await getUser(userId);
-  if (latest) await saveUser({ ...latest, lastSyncAt: startedAt });
+  await patchUser(userId, { lastSyncAt: startedAt });
   return { processed };
 }

@@ -66,11 +66,26 @@ export async function getAccessToken(userId: string): Promise<string> {
       // Someone else may have used this refresh token a moment ago.
       const again = await kv.get<UserRecord>(keys.user(userId));
       if (again && again.value.tokens !== cur.value.tokens) continue;
-      if (again) await kv.set(keys.user(userId), { ...again.value, disconnected: true });
+      // Only a rejected refresh token means access is really gone; a timeout or 5xx is retried later.
+      const status = (e as HevyError).status;
+      if (again && (status === 400 || status === 401)) await kv.set(keys.user(userId), { ...again.value, disconnected: true });
       throw e;
     }
-    const next: UserRecord = { ...cur.value, tokens: sealTokens(fresh), disconnected: false };
-    if (await kv.set(keys.user(userId), next, { onlyIfMatch: cur.etag })) return fresh.access_token;
+    // Hevy has now retired the old refresh token, so the new pair must be saved
+    // even if something else (a sync time, a setting) changed the record meanwhile.
+    const sealed = sealTokens(fresh);
+    let base = cur;
+    for (let w = 0; w < 6; w++) {
+      if (await kv.set(keys.user(userId), { ...base.value, tokens: sealed, disconnected: false }, { onlyIfMatch: base.etag })) return fresh.access_token;
+      const latest = await kv.get<UserRecord>(keys.user(userId));
+      if (!latest) throw new HevyError(401, "User not connected");
+      if (latest.value.tokens !== cur.value.tokens) {
+        // Another job refreshed too (Hevy accepted both); keep whichever is saved and use ours for this call.
+        return fresh.access_token;
+      }
+      base = latest;
+    }
+    throw new HevyError(409, "Could not save refreshed tokens");
   }
   throw new HevyError(409, "Token refresh raced too many times");
 }

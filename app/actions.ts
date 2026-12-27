@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { HevyClient } from "@/lib/hevy";
 import { approveChange, buildRoutineRules, refreshRoutines, rejectChange, syncUser, undoChange } from "@/lib/process";
 import { clearSession, requireUser } from "@/lib/session";
-import { deleteUserData, getRules, saveUser, updateRules, type RoutineRules } from "@/lib/store";
+import { deleteUserData, getRules, patchUser, updateRules, type RoutineRules } from "@/lib/store";
 import type { RuleConfig, RuleKind, Units } from "@/lib/types";
 
 const KINDS: RuleKind[] = ["double", "linear", "rpe", "topset", "gzclp", "hold"];
@@ -24,7 +24,7 @@ export async function saveSetup(form: FormData) {
   const client = new HevyClient(user.userId);
   const routines = await client.listRoutines();
   const unitsChanged = units !== user.units;
-  await saveUser({ ...user, units, askFirst });
+  await patchUser(user.userId, { units, askFirst });
   const existing = await getRules(user.userId);
   const built: RoutineRules[] = [];
   for (const r of routines) {
@@ -37,7 +37,7 @@ export async function saveSetup(form: FormData) {
   await updateRules(user.userId, (rec) => {
     for (const rr of built) rec.routines[rr.routineId] = rr;
   });
-  await saveUser({ ...user, units, askFirst, setupDone: true });
+  await patchUser(user.userId, { units, askFirst, setupDone: true });
   revalidatePath("/dashboard");
   redirect("/dashboard?welcome=1");
 }
@@ -88,7 +88,7 @@ export async function toggleRoutine(form: FormData) {
 
 export async function saveSettings(form: FormData) {
   const user = await requireUser();
-  await saveUser({ ...user, askFirst: form.get("askFirst") === "on" });
+  await patchUser(user.userId, { askFirst: form.get("askFirst") === "on" });
   revalidatePath("/dashboard");
 }
 
