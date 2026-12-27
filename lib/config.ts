@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 function req(name: string): string {
-  const v = process.env[name];
+  const v = process.env[name]?.trim();
   if (!v) throw new Error(`Missing environment variable ${name}. See README "Deploy".`);
   return v;
 }
