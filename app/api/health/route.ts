@@ -3,24 +3,40 @@ import { getKV } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
+const within = <T,>(p: Promise<T>, ms: number, label: string) =>
+  Promise.race([p, new Promise<never>((_, r) => setTimeout(() => r(new Error(`${label} timed out after ${ms} ms`)), ms))]);
+
+async function probe(label: string, fn: () => Promise<unknown>) {
+  const t = Date.now();
+  try {
+    const v = await within(fn(), 6000, label);
+    return { label, ok: true, ms: Date.now() - t, result: v === null ? "null" : typeof v };
+  } catch (e) {
+    return { label, ok: false, ms: Date.now() - t, error: (e as Error).message };
+  }
+}
+
 /** Checks storage and config without revealing any values. */
-export async function GET() {
+export async function GET(req: Request) {
   const out: Record<string, unknown> = {
     clientId: !!process.env.HEVY_CLIENT_ID?.trim(),
     clientSecret: !!process.env.HEVY_CLIENT_SECRET?.trim(),
     appUrl: process.env.APP_URL || process.env.URL || null,
   };
-  const t0 = Date.now();
-  try {
-    const kv = getKV();
-    const key = `health/${t0}`;
-    await Promise.race([kv.set(key, { t0 }), new Promise((_, r) => setTimeout(() => r(new Error("set timeout 8s")), 8000))]);
-    const got = await kv.get<{ t0: number }>(key);
-    await kv.delete(key);
-    out.storage = got?.value.t0 === t0 ? "ok" : "mismatch";
-  } catch (e) {
-    out.storage = `error: ${(e as Error).message}`;
+  const kv = getKV();
+  const key = `health/${Date.now()}`;
+  out.checks = [await probe("set", () => kv.set(key, { ok: 1 })), await probe("get existing", () => kv.get(key)), await probe("delete", () => kv.delete(key))];
+  if (new URL(req.url).searchParams.has("deep")) {
+    const { getStore } = await import("@netlify/blobs");
+    const strong = getStore({ name: "nextset", consistency: "strong" });
+    const eventual = getStore({ name: "nextset" });
+    (out.checks as unknown[]).push(
+      await probe("get missing (KV)", () => kv.get(`health/missing-${Date.now()}`)),
+      await probe("strong getWithMetadata missing", () => strong.getWithMetadata(`health/missing-${Date.now()}`, { type: "json" })),
+      await probe("strong get missing", () => strong.get(`health/missing-${Date.now()}`, { type: "json" })),
+      await probe("eventual get missing", () => eventual.get(`health/missing-${Date.now()}`, { type: "json" })),
+      await probe("strong getMetadata missing", () => strong.getMetadata(`health/missing-${Date.now()}`)),
+    );
   }
-  out.storageMs = Date.now() - t0;
   return NextResponse.json(out);
 }
