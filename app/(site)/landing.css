@@ -26,7 +26,11 @@
 .sim-plate.first .plate-fill { animation: fill-in 0.8s var(--glide) backwards; }
 .sim-plate.first g:nth-of-type(3) .plate-fill { animation-delay: 0.28s; }
 .sim-plate.first g:nth-of-type(4) .plate-fill { animation-delay: 0.56s; }
+/* When the weight goes up, the rim stays full while the plate turns, then empties for the next climb. */
+.sim-plate .spin-up ~ g .plate-fill { animation: from-full 0.75s 0.85s var(--glide) backwards; }
+@keyframes from-full { from { stroke-dashoffset: 0; } }
 @keyframes fill-in { from { stroke-dashoffset: 100; } }
+.sim .note { min-height: 100px; }
 .sim-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-left: -12px; }
 .sim-tabs button { background: transparent; color: var(--muted); border: 0; border-radius: 99px; padding: 7px 12px; font: inherit; font-weight: 600; font-size: 0.92rem; cursor: pointer; transition: background 0.15s, color 0.15s; }
 .sim-tabs button:hover { color: var(--text); }

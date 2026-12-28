@@ -113,3 +113,28 @@ It then goes back up in half-the-gap jumps, because you've already handled the o
 A miss on the way back ends the bigger jumps. Undo puts that routine's old weights back and stops it for that break, and the whole feature can be turned off in Settings. It only touches routines NextSet has already seen you train.
 
 **Why these numbers:** reviews of training breaks find strength holds up well for about three to four weeks, then drops faster the longer you're away ([Mujika & Padilla 2001](https://pubmed.ncbi.nlm.nih.gov/11474330/), [McMaster et al. 2013](https://pubmed.ncbi.nlm.nih.gov/23529287/)). So the first step is small. The exact percentages are NextSet's own cautious choice, not from a study, and this isn't medical advice.
+
+## Answering from inside Hevy
+
+Type a few plain words in an exercise's note during your workout. NextSet reads them when you save, acts on them and writes back. Example: Bench Press, double progression 8-12, at 60 kg.
+
+| You type | You did | NextSet's note in Hevy | Next session |
+|---|---|---|---|
+| shoulder hurt a bit | 12, 12, 12 | Did 12, 12, 12 at 60 kg. You said it hurt, so this session doesn't count and the weight stays at 60 kg. Go lighter or skip it if it still hurts. | 3 × 8-12 @ 60 kg |
+| too heavy | 9, 8, 8 | Did 9, 8, 8 at 60 kg. You said it was too heavy. Next: 57.5 kg. | 3 × 8-12 @ 57.5 kg |
+| too easy | 12, 12, 11 | Did 12, 12, 11 at 60 kg. You said it was easy, so it goes up early. Next: 62.5 kg. | 3 × 8-12 @ 62.5 kg |
+| slept badly | 7, 6, 5 | Did 7, 6, 5 at 60 kg. You said it was a rough day, so it isn't counted as a miss. Same 60 kg next time. | 3 × 8-12 @ 60 kg |
+| deload | 10, 9, 8 | Did 10, 9, 8 at 60 kg. You asked for a deload. Next: 55 kg. | 3 × 8-12 @ 55 kg |
+| hold | 12, 12, 12 | Did 12, 12, 12 at 60 kg. You said hold, so it stays at 60 kg. | 3 × 8-12 @ 60 kg |
+
+It's a fixed list of phrases, not AI, so the same words always do the same thing. "No pain" and "didn't hurt" are understood as the opposite, and notes that were already on the exercise are ignored. If a note says two things, the more careful one wins. The full list is in [`lib/replies.ts`](../lib/replies.ts).
+
+## When a lift is stuck
+
+A lift counts as stuck when three sessions in a row bring no better estimated 1RM **and** no more total reps at that weight. (12, 10, 9 then 12, 12, 10 has the same best set, but it's progress.) NextSet then says so in the Hevy note, where typing "deload" drops it back, and on its home page offers three choices:
+
+- **Drop back and build up:** 10% lighter, then back up in bigger steps.
+- **Use a wider rep range:** same weight, three more reps at the top (8-12 becomes 8-15).
+- **Keep going:** nothing changes, and it won't ask again for two weeks.
+
+The first two are written into Hevy straight away and can be undone.

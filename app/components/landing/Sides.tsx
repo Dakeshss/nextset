@@ -12,7 +12,7 @@ export default function Sides({ frames }: { frames: SideFrame[] }) {
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   useEffect(() => {
     if (!playing) return;
-    timer.current = setInterval(() => setI((x) => (x >= frames.length - 1 ? x : x + 1)), 850);
+    timer.current = setInterval(() => setI((x) => (x >= frames.length - 1 ? x : x + 1)), 600);
     return () => void (timer.current && clearInterval(timer.current));
   }, [playing, frames.length]);
   useEffect(() => {

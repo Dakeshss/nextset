@@ -68,7 +68,7 @@ p { margin: 0 0 1em; text-wrap: pretty; }
 @keyframes rock { 25% { transform: rotate(9deg); } 60% { transform: rotate(-5deg); } }
 
 /* Frame */
-header.top { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(14px); }
+header.top { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(14px); }
 header.top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 64px; }
 .logo { display: inline-flex; align-items: center; gap: 10px; color: var(--text); font-weight: 780; font-stretch: 120%; font-size: 1.16rem; letter-spacing: -0.02em; }
 .logo:hover { text-decoration: none; }

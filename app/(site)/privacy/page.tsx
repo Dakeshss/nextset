@@ -15,6 +15,7 @@ export default function Privacy() {
         <li>The access tokens for your Hevy connection, encrypted with AES-256-GCM.</li>
         <li>Your settings: units, which routines are managed, each exercise&apos;s rule, and the weights you enter or log for each exercise (so NextSet knows what your equipment can load).</li>
         <li>A history of NextSet&apos;s own changes, and a copy of each routine just before it was changed, so changes can be undone.</li>
+        <li>The notes that are part of your routines, so NextSet can tell them apart from something new you type during a workout.</li>
         <li>When your last workout was, so NextSet knows if you&apos;ve had time off.</li>
         <li>Basic exercise details (name, equipment, muscle group) to pick sensible weight increments.</li>
       </ul>
