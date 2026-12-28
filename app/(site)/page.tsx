@@ -19,7 +19,7 @@ const TAKES = [
   ["Warm-ups that keep up", "When your working weight changes, the warm-up sets move with it."],
   ["Weights your gym has", "Type in a machine's pins and it goes from 52 to 59 kg, not to a 54.5 that doesn't exist. It learns odd dumbbells from your log."],
   ["Bad days", "A session far below your last one doesn't count against you."],
-  ["Deloads", "Miss your target twice in a row and it takes 10% off, then builds you back."],
+  ["Deloads", "Keep missing your target and it takes 10% off, then builds you back up."],
   ["Getting stuck", "No progress in three sessions? Choose to drop back, widen the rep range or keep going, and it's written into Hevy for you."],
   ["Changing your mind", "Undo any update in one tap. Or have NextSet ask before it changes anything."],
   ["Edits in Hevy", "Swap, add or reorder exercises whenever you like. NextSet follows, and each lift keeps its progress."],
