@@ -1,15 +1,15 @@
-export const metadata = { title: "Privacy - NextSet" };
+export const metadata = { title: "Privacy, NextSet" };
 
 export default function Privacy() {
   return (
-    <div className="narrow">
-      <h1 style={{ fontSize: "2rem" }}>Privacy</h1>
+    <div className="narrow prose" style={{ padding: "36px 18px 40px" }}>
+      <h1>Privacy</h1>
       <p className="muted">Last updated 28 December 2026.</p>
-      <h3>What NextSet can access</h3>
+      <h2>What NextSet can access</h2>
       <p>
         When you connect, Hevy shows the permissions NextSet asks for: reading workouts and exercise history, reading and editing routines, and reading exercise details (name, equipment, muscle group). Hevy also shares your username and profile picture with every app.
       </p>
-      <h3>What is stored</h3>
+      <h2>What is stored</h2>
       <ul>
         <li>Your Hevy user ID, username and profile picture link.</li>
         <li>The access tokens for your Hevy connection, encrypted with AES-256-GCM.</li>
@@ -18,20 +18,21 @@ export default function Privacy() {
         <li>When your last workout was, so NextSet knows if you&apos;ve had time off.</li>
         <li>Basic exercise details (name, equipment, muscle group) to pick sensible weight increments.</li>
       </ul>
-      <p>Workouts themselves are read when you save them and are not kept, apart from the sets shown in the change history.</p>
-      <h3>What is never done</h3>
+      <p>Workouts themselves are read when you save them and are not kept, apart from the sets shown in the change history. That includes the notes you type on an exercise and the workout&apos;s description: NextSet looks in them for words like “hurt” or “deload”, acts on the one it finds, and keeps only which one it was.</p>
+      <h2>What is never done</h2>
       <ul>
         <li>Your data is never sold or shared with anyone.</li>
         <li>Your data is never used to train AI models. NextSet uses fixed rules, not AI.</li>
         <li>No ads and no third-party tracking.</li>
       </ul>
-      <h3>Where it lives</h3>
+      <h2>Where it lives</h2>
       <p>Data is stored with Netlify (Netlify Blobs), which hosts the app, on servers in the United States (Ohio).</p>
-      <h3>Deleting your data</h3>
+      <h2>Getting a copy, or deleting it</h2>
+      <p>“Download my data” in Settings gives you everything above as a file, apart from the access tokens.</p>
       <p>
-        &quot;Delete all my data&quot; on the dashboard removes everything above immediately. To also remove NextSet&apos;s access, disconnect it in your Hevy account settings.
+        “Delete all my data” in Settings removes everything above immediately. To also remove NextSet&apos;s access, disconnect it in your Hevy account settings.
       </p>
-      <h3>Contact</h3>
+      <h2>Contact</h2>
       <p>
         Open an issue at <a href="https://github.com/Dakeshss/nextset/issues">github.com/Dakeshss/nextset/issues</a>.
       </p>

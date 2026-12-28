@@ -10,8 +10,9 @@ const check = (n, c, d = "") => { total++; if (c) pass++; console.log(`${c ? "PA
 const b = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", args: ["--no-sandbox"] });
 const p = await b.newPage();
 await p.setViewport({ width: 900, height: 1000, deviceScaleFactor: 1.5 });
-const text = () => p.evaluate(() => document.body.innerText);
-const press = async (label) => { await Promise.all([p.waitForNavigation({ waitUntil: "networkidle0" }).catch(() => {}), p.evaluate((l) => [...document.querySelectorAll("button,a")].find((x) => x.textContent.trim() === l)?.click(), label)]); await sleep(300); };
+const settle = () => p.waitForFunction(() => !document.querySelector(".sk, [aria-busy=true]"), { timeout: 10000 }).then(() => sleep(250));
+const text = async () => (await settle(), p.evaluate(() => document.body.innerText));
+const press = async (label) => { await Promise.all([p.waitForNavigation({ waitUntil: "networkidle0" }).catch(() => {}), p.evaluate((l) => [...document.querySelectorAll("button,a")].find((x) => x.textContent.trim() === l)?.click(), label)]); await settle(); };
 const kg = async (t) => (await get("/_state")).routine.exercises.find((e) => e.exercise_template_id === t).sets.filter((s) => s.type === "normal").map((s) => s.weight_kg).join("/");
 
 await p.goto(APP + "/api/oauth/start", { waitUntil: "networkidle0" });
@@ -30,7 +31,7 @@ check("dashboard shows the comeback", t.includes("Easing you back in after 20 da
 check("weights are lighter in Hevy", (await kg("BENCH")) === "60/60/60" && (await kg("OHP")) === "37.5/37.5/37.5", (await kg("BENCH")) + " " + (await kg("OHP")));
 const notes = (await get("/_state")).routine.exercises[0].pinned_notes.map((n) => n.content);
 check("note in Hevy says why, and the lifter's note stays", notes[0] === "Elbows tucked" && /^NextSet: 20 days since your last workout/.test(notes[1]) && notes.length === 2, JSON.stringify(notes));
-check("sets counter counts what was written", /\n\d+\nsets updated for you/i.test(t) && !/\n0\nsets updated/i.test(t), t.slice(0, 300));
+check("sets counter counts what was written", /\b[1-9]\d* sets updated for you/i.test(t), t.slice(0, 300));
 if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
 const puts = (await get("/_state")).puts.length;
 await press("Sync now");
@@ -44,6 +45,7 @@ check("undo puts the weights back", (await kg("BENCH")) === "62.5/62.5/62.5" && 
 await press("Sync now");
 check("and it isn't tried again for this break", (await kg("BENCH")) === "62.5/62.5/62.5");
 check("no Redo button on a comeback", !(await text()).includes("Redo with current rules") );
+await p.goto(APP + "/settings", { waitUntil: "networkidle0" });
 await p.evaluate(() => { const c = document.querySelector('input[name="comeback"]'); if (c.checked) c.click(); c.form.requestSubmit(); });
 await sleep(800);
 await p.reload({ waitUntil: "networkidle0" });

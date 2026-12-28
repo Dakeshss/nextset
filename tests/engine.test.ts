@@ -212,6 +212,14 @@ describe("stall detection", () => {
     expect(isStalled([entry("a", 1, 100, 5)]).stalled).toBe(false);
     expect(e1rm(100, 1)).toBe(100);
   });
+  it("filling up the later sets isn't being stuck", () => {
+    const day = (id: string, d: number, kg: number, reps: number[]) => reps.map((r) => entry(id, d, kg, r));
+    expect(isStalled([...day("a", 1, 60, [12, 9, 8]), ...day("b", 2, 60, [12, 10, 8]), ...day("c", 3, 60, [12, 11, 9]), ...day("d", 4, 60, [12, 12, 10])]).stalled).toBe(false);
+    expect(isStalled([...day("a", 1, 60, [12, 9, 8]), ...day("b", 2, 60, [12, 9, 8]), ...day("c", 3, 60, [11, 9, 8]), ...day("d", 4, 60, [12, 9, 7])]).stalled).toBe(true);
+  });
+  it("the first sessions at a new weight aren't being stuck", () => {
+    expect(isStalled([entry("a", 1, 60, 12), entry("b", 2, 60, 12), entry("c", 3, 62.5, 8), entry("d", 4, 62.5, 8), entry("e", 5, 62.5, 9)]).stalled).toBe(false);
+  });
 });
 
 describe("doubleRangeFor", () => {

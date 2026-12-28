@@ -8,7 +8,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", args: ["--no-sandbox"], headless: true });
 const page = await browser.newPage();
 await page.setViewport({ width: 420, height: 900 });
-const text = () => page.evaluate(() => document.body.innerText);
+const settle = () => page.waitForFunction(() => !document.querySelector(".sk, [aria-busy=true]"), { timeout: 10000 }).then(() => sleep(250));
+const text = async () => (await settle(), page.evaluate(() => document.body.innerText));
 const click = async (label) => {
   const ok = await page.evaluate((l) => { const b = [...document.querySelectorAll("button,a")].find((x) => x.textContent.trim() === l); if (b) b.click(); return !!b; }, label);
   if (!ok) throw new Error("no button " + label);
@@ -18,7 +19,7 @@ const fire = async (id) => { const r = await get(`/_fire?w=${id}`); await sleep(
 const routineSets = async (tid) => (await get("/_state")).routine.exercises.find((e) => e.exercise_template_id === tid).sets.filter((s) => s.type === "normal");
 
 try {
-  await page.goto(APP + "/demo", { waitUntil: "networkidle0" });
+  await page.goto(APP + "/demo#progress", { waitUntil: "networkidle0" });
   check("demo page renders", (await text()).includes("beat the last one"));
   await page.goto(APP + "/progress", { waitUntil: "networkidle0" });
   check("progress requires sign-in", !page.url().includes("/progress"));
@@ -29,7 +30,7 @@ try {
   await click("Start progressing");
   check("setup saves → dashboard", page.url().includes("/dashboard"), page.url());
   let t = await text();
-  check("dashboard lists routine exercises", t.includes("Bench Press (Barbell) · Overhead Press (Barbell)"));
+  check("home lists the routine's exercises", t.includes("Bench Press (Barbell)") && t.includes("Overhead Press (Barbell)") && t.includes("Waiting for its first workout"));
 
   // Workout 1: bench 12,12,12 @60 → 62.5; OHP 5,5,4 @40 → missed, held
   const f1 = await fire("W1");
@@ -45,7 +46,7 @@ try {
   check("duplicate webhook ignored", (await get("/_state")).puts.length === putsBefore);
   await page.goto(APP + "/dashboard", { waitUntil: "networkidle0" });
   t = await text();
-  check("dashboard shows the change", t.includes("62.5"));
+  check("home shows the change and the plates to load", t.includes("62.5 kg") && t.includes("Load 20 + 1.25 a side") && t.includes("+2.5 kg"));
 
   // User edits the routine in Hevy: adds an exercise
   await get("/_add");
@@ -59,8 +60,8 @@ try {
   await click("Refresh from Hevy");
   await page.waitForFunction(() => document.body.innerText.includes("re-read from Hevy"), { timeout: 8000 }).catch(() => {});
   t = await text();
-  check("refresh button works", t.includes("Triceps Pushdown (Cable)") && t.includes("3 exercises"));
-  check("refresh notice shown", t.includes("re-read from Hevy"));
+  check("refresh button works", t.includes("Triceps Pushdown (Cable)") && (await page.$$(".lift")).length === 3);
+  check("refresh notice shown", t.includes("re-read from Hevy"), page.url() + " " + t.slice(0, 200).replace(/\n/g, " | "));
   await page.goto(APP + "/routines/R1", { waitUntil: "networkidle0" });
   t = await text();
   check("rules page has new exercise", t.includes("Triceps Pushdown"));
@@ -89,7 +90,7 @@ try {
   await sleep(31000);
   await page.goto(APP + "/dashboard", { waitUntil: "networkidle0" });
   t = await text();
-  check("removed exercise disappears, order follows Hevy", t.includes("Triceps Pushdown (Cable) · Bench Press (Barbell)") && t.includes("2 exercises"));
+  check("removed exercise disappears, order follows Hevy", JSON.stringify(await page.$$eval(".lift-name", (e) => e.map((x) => x.textContent))) === '["Triceps Pushdown (Cable)","Bench Press (Barbell)"]');
 
   // A workout Hevy never sends a webhook for: opening the dashboard should still pick it up.
   const putsBeforeMissed = (await get("/_state")).puts.length;
@@ -100,9 +101,9 @@ try {
 
   // Undo latest
   await page.goto(APP + "/dashboard", { waitUntil: "networkidle0" });
-  await click("Undo");
-  await sleep(500);
-  await click("Undo"); // the missed workout's change first, then W2's
+  const undo = async () => { await page.evaluate(() => [...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "Undo").click()); await page.waitForNetworkIdle({ idleTime: 700 }).catch(() => {}); await settle(); };
+  await undo();
+  await undo(); // the missed workout's change first, then W2's
   check("undo restores bench to 62.5", (await routineSets("BENCH")).every((s) => s.weight_kg === 62.5));
   await page.screenshot({ path: "/tmp/e2e/dashboard.png", fullPage: true });
 } catch (e) {

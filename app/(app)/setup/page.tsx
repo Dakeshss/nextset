@@ -1,4 +1,5 @@
 import { saveSetup } from "@/app/actions";
+import Submit from "@/app/components/Submit";
 import { HevyClient } from "@/lib/hevy";
 import { plainTitle } from "@/lib/routine";
 import { requireUser } from "@/lib/session";
@@ -6,6 +7,7 @@ import { getRules } from "@/lib/store";
 import type { Routine } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Set up, NextSet" };
 
 export default async function Setup({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const saveFailed = (await searchParams).error === "hevy";
@@ -23,15 +25,14 @@ export default async function Setup({ searchParams }: { searchParams: Promise<Re
   return (
     <div className="narrow stack">
       <div>
-        <div className="eyebrow">Step 2 of 2</div>
-        <h1 style={{ fontSize: "2rem" }}>Hi {user.username}, pick your routines</h1>
-        <p className="muted">NextSet only touches the routines you tick. You can change rules for each exercise afterwards.</p>
+        <h1>{user.setupDone ? "Your routines" : `Hi ${user.username}, pick your routines`}</h1>
+        <p className="muted">NextSet only touches the ones you tick. It picks a rule for each exercise, and you can change any of them later.</p>
       </div>
       {saveFailed && <div className="notice err">Couldn&apos;t reach Hevy to save your setup. Nothing was changed; please try again in a minute.</div>}
       {error && <div className="notice err">Couldn&apos;t load your routines from Hevy just now. Refresh the page in a minute.</div>}
       <form action={saveSetup} className="stack">
         <div className="card stack">
-          <h3>Units</h3>
+          <h2>Units</h2>
           <div className="row" style={{ justifyContent: "flex-start", gap: 24 }}>
             <label className="check">
               <input type="radio" name="units" value="kg" defaultChecked={user.units === "kg"} /> Kilograms
@@ -45,28 +46,31 @@ export default async function Setup({ searchParams }: { searchParams: Promise<Re
           </p>
         </div>
         <div className="card stack">
-          <h3>Routines</h3>
+          <h2>Routines</h2>
           {routines.length === 0 && !error && <p className="muted">No routines found. Create one in Hevy, then reload this page.</p>}
           {routines.map((r) => (
             <label className="check" key={r.id}>
               <input type="checkbox" name="routine" value={r.id} defaultChecked={rules.routines[r.id]?.enabled ?? true} />
               <span>
-                {plainTitle(r.title)} <span className="muted small">· {r.exercises.length} exercises</span>
+                {plainTitle(r.title)} <span className="muted small" style={{ display: "block" }}>{r.exercises.length} exercises</span>
               </span>
             </label>
           ))}
         </div>
         <div className="card">
           <label className="check">
-            <input type="checkbox" name="askFirst" defaultChecked={user.askFirst} />
+            <input type="checkbox" className="switch" name="askFirst" defaultChecked={user.askFirst} />
             <span>
-              Ask me first <span className="muted small">· changes wait for your approval on the dashboard</span>
+              Ask me first
+              <span className="muted small" style={{ display: "block" }}>
+                Nothing changes in Hevy until you approve it here.
+              </span>
             </span>
           </label>
         </div>
-        <button className="btn primary big" type="submit">
-          Start progressing
-        </button>
+        <Submit className="btn primary big" busy="Setting up">
+          {user.setupDone ? "Save" : "Start progressing"}
+        </Submit>
       </form>
     </div>
   );

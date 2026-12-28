@@ -1,4 +1,6 @@
+import Plate from "@/app/components/Plate";
 import { summarizeSets } from "@/lib/format";
+import { fillsFor } from "@/lib/plate";
 import { GAP_NOISE, type ExerciseProgress, type Outcome, type ProgressSummary, type SidePair } from "@/lib/progress";
 import { RULE_LABELS } from "@/lib/rules/guess";
 import type { Units } from "@/lib/types";
@@ -14,7 +16,7 @@ const OUTCOME: Record<Outcome, { label: string; mark: string; cls: string }> = {
 };
 
 /** An estimate, to the nearest half: "24.5 kg". */
-const about = (kg: number | null, units: Units) => (kg == null ? "—" : `${Math.round(toUnit(kg, units) * 2) / 2} ${units}`);
+const about = (kg: number | null, units: Units) => (kg == null ? "none yet" : `${Math.round(toUnit(kg, units) * 2) / 2} ${units}`);
 
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short" });
 
@@ -29,8 +31,8 @@ function Sparkline({ ex, units }: { ex: ExerciseProgress; units: Units }) {
   const d = pts.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(" ");
   return (
     <svg className="spark" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Target weight from ${fmt(ex.startKg, units)} to ${fmt(ex.currentKg, units)}`}>
-      <path d={d} fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-      <circle cx={x(pts.length - 1)} cy={y(pts.at(-1)!)} r="3.5" fill="var(--accent)" />
+      <path d={d} fill="none" stroke="var(--go)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+      <circle cx={x(pts.length - 1)} cy={y(pts.at(-1)!)} r="3.5" fill="var(--go)" />
       {hi !== lo && <text x={left - 8} y={y(lo) + 3} fontSize="10" fill="var(--muted)" textAnchor="end">{`${Number(lo.toFixed(1))}`}</text>}
       <text x={left - 8} y={y(hi) + 3} fontSize="10" fill="var(--muted)" textAnchor="end">{`${Number(hi.toFixed(1))} ${units}`}</text>
       <line x1={left - 3} x2={left - 3} y1={pad} y2={H - pad} stroke="var(--line)" />
@@ -51,10 +53,10 @@ function ExerciseCard({ ex, units }: { ex: ExerciseProgress; units: Units }) {
             {ex.side && <span className="side-tag">{ex.side === "left" ? "Left" : "Right"}</span>}
           </h3>
           <div className="muted small">
-            {RULE_LABELS[ex.ruleKind]} · next: {summarizeSets(ex.current, units)}
+            {RULE_LABELS[ex.ruleKind]}. Next: {summarizeSets(ex.current, units)}
           </div>
         </div>
-        <div style={{ textAlign: "right" }}>
+        <div style={{ textAlign: "right", whiteSpace: "nowrap" }}>
           <div className="stat" style={{ fontSize: "1.5rem" }}>{Math.round(ex.hitRate * 100)}%</div>
           <div className="muted small">
             hit {ex.hits} of {ex.total}
@@ -71,7 +73,7 @@ function ExerciseCard({ ex, units }: { ex: ExerciseProgress; units: Units }) {
               <span className="muted small"> since {first ? day(first) : "start"}</span>
             </div>
           )}
-          {ex.streak > 1 && <div className="small">🔥 {ex.streak} hits in a row</div>}
+          {ex.streak > 1 && <div className="small">{ex.streak} hits in a row</div>}
           {ex.bestE1rmKg != null && <div className="muted small">Best estimated 1RM: {fmt(Math.round(ex.bestE1rmKg * 2) / 2, units)}</div>}
         </div>
       </div>
@@ -83,7 +85,7 @@ function ExerciseCard({ ex, units }: { ex: ExerciseProgress; units: Units }) {
           </span>
         ))}
       </div>
-      {ex.lastStall && <div className="stall">⚠ {ex.lastStall}</div>}
+      {ex.lastStall && <div className="stall">{ex.lastStall}</div>}
 
       <details className="sessions">
         <summary className="small">{ex.total === 1 ? "1 session" : `All ${ex.total} sessions`}</summary>
@@ -100,7 +102,7 @@ function ExerciseCard({ ex, units }: { ex: ExerciseProgress; units: Units }) {
             {[...ex.sessions].reverse().map((s) => (
               <tr key={s.changeId}>
                 <td>{day(s.date)}</td>
-                <td>{s.done?.length ? `${s.done.map((d) => d.reps).join(", ")} @ ${fmt(s.done[0].weight_kg, units)}` : <span className="muted">—</span>}</td>
+                <td>{s.done?.length ? `${s.done.map((d) => d.reps).join(", ")} @ ${fmt(s.done[0].weight_kg, units)}` : <span className="muted">not recorded</span>}</td>
                 <td>
                   <span className={`chip ${OUTCOME[s.outcome].cls}`}>{OUTCOME[s.outcome].mark}</span> {OUTCOME[s.outcome].label.replace(/^Hit: /, "")}
                   {s.undone && <span className="muted"> (undone)</span>}
@@ -168,30 +170,33 @@ function gapLine(p: SidePair): string | null {
 }
 
 function PairCard({ p, units }: { p: SidePair; units: Units }) {
-  const hi = Math.max(p.leftKg ?? 0, p.rightKg ?? 0) || 1;
   const pct = Math.round(p.gap * 100);
-  const row = (k: "l" | "r", label: string, kg: number | null) => (
-    <div className="lr-row small">
-      <span>{label}</span>
-      <div className="lr-bar">
-        <span style={{ width: `${((kg ?? 0) / hi) * 100}%`, background: `var(--side-${k})` }} />
-      </div>
-      <span style={{ textAlign: "right" }}>{about(kg, units)}</span>
-    </div>
-  );
+  const plate = (k: "left" | "right", ex: ExerciseProgress, kg: number | null) => {
+    const last = ex.sessions.at(-1);
+    return (
+      <figure>
+        <Plate tone={k} fills={last ? fillsFor(last.done ?? [], last.before, { kind: ex.ruleKind }) : [0]} value={kg == null ? "?" : Math.round(toUnit(kg, units) * 2) / 2} unit={units} label={`${k === "left" ? "Left" : "Right"}: estimated best ${about(kg, units)}`} />
+        <figcaption>{k === "left" ? "Left" : "Right"}</figcaption>
+      </figure>
+    );
+  };
   const change = gapLine(p);
   return (
     <div className="card">
       <div className="row">
         <h3 style={{ margin: 0 }}>{p.title}</h3>
-        <span className={pct >= 10 ? "down small" : "muted small"}>{p.weaker ? `${p.weaker === "left" ? "Left" : "Right"} ${pct}% behind` : "Even"}</span>
+        <span className={pct >= 10 ? "down small" : "muted small"} style={{ whiteSpace: "nowrap" }}>{p.weaker ? `${p.weaker === "left" ? "Left" : "Right"} ${pct}% behind` : "Even"}</span>
       </div>
-      <div className="lr">
-        {row("l", "Left", p.leftKg)}
-        {row("r", "Right", p.rightKg)}
+      <div className="pair-grid">
+        <div className="lr-pair">
+          {plate("left", p.left, p.leftKg)}
+          {plate("right", p.right, p.rightKg)}
+        </div>
+        <div>
+          <PairTrend p={p} units={units} />
+          {change && <div className="small">{change}</div>}
+        </div>
       </div>
-      <PairTrend p={p} units={units} />
-      {change && <div className="small" style={{ marginTop: 8 }}>{change}</div>}
       {p.plan && (
         <div className="lr-plan small">
           <b>What NextSet is doing</b>
@@ -199,7 +204,7 @@ function PairCard({ p, units }: { p: SidePair; units: Units }) {
         </div>
       )}
       <div className="muted small" style={{ marginTop: 8 }}>
-        Estimated 1RM from your latest sets. Hit rate: left {Math.round(p.left.hitRate * 100)}%, right {Math.round(p.right.hitRate * 100)}%.
+        The number on each plate is your estimated best single from your latest sets. The rim shows how full those sets were. Hit rate: left {Math.round(p.left.hitRate * 100)}%, right {Math.round(p.right.hitRate * 100)}%.
         {pct >= 10 && " A gap over 10% is worth closing: start each session with the weaker side and match its reps on the other."}
       </div>
       {p.trend.length > 1 && (
@@ -233,24 +238,24 @@ function PairCard({ p, units }: { p: SidePair; units: Units }) {
 
 export default function ProgressView({ summary, units }: { summary: ProgressSummary; units: Units }) {
   if (summary.exercises.length === 0) {
-    return <div className="card muted">No sessions yet. Save a workout from a managed routine in Hevy and your progress shows up here.</div>;
+    return <div className="card muted">Nothing here yet. Save a workout from one of your routines in Hevy and your progress shows up.</div>;
   }
   return (
     <div className="stack">
-      <div className="grid3">
-        <div className="card">
+      <div className="prog-top">
+        <div>
           <div className="stat">{Math.round(summary.hitRate * 100)}%</div>
           <div className="muted small">
             of sessions beat the last one ({summary.hits} of {summary.sessions})
           </div>
         </div>
-        <div className="card">
-          <div className="stat">{summary.progressing}</div>
-          <div className="muted small">
-            of {summary.exercises.length} exercises heavier than when you started
+        <div>
+          <div className="stat">
+            {summary.progressing} of {summary.exercises.length}
           </div>
+          <div className="muted small">exercises heavier than when you started</div>
         </div>
-        <div className="card">
+        <div>
           <div className="stat">{summary.workouts}</div>
           <div className="muted small">workouts tracked</div>
         </div>
@@ -264,13 +269,13 @@ export default function ProgressView({ summary, units }: { summary: ProgressSumm
       </div>
       {summary.pairs.length > 0 && (
         <>
-          <h2 style={{ margin: "8px 0 0" }}>Left vs right</h2>
+          <h2 style={{ marginTop: 36 }}>Left and right</h2>
           {summary.pairs.map((p) => (
             <PairCard key={p.templateId} p={p} units={units} />
           ))}
-          <h2 style={{ margin: "8px 0 0" }}>Every exercise</h2>
         </>
       )}
+      <h2 style={{ marginTop: summary.pairs.length ? 36 : 24 }}>Every exercise</h2>
       {summary.exercises.map((ex) => (
         <ExerciseCard key={ex.key} ex={ex} units={units} />
       ))}

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { saveRoutineRules } from "@/app/actions";
+import Submit from "@/app/components/Submit";
 import { previewRoutine, refreshRoutines } from "@/lib/process";
 import { summarizeSets } from "@/lib/format";
 import { autoSides, resolveSide, SIDE_LABEL } from "@/lib/sides";
@@ -11,6 +12,7 @@ import { getRules } from "@/lib/store";
 import type { RuleKind } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Rules, NextSet" };
 
 const KINDS = Object.keys(RULE_LABELS) as RuleKind[];
 
@@ -31,15 +33,15 @@ export default async function RoutineRulesPage({ params, searchParams }: { param
   return (
     <div className="narrow stack">
       <Link href="/dashboard" className="small">
-        ← Dashboard
+        Back to Home
       </Link>
-      <h1 style={{ fontSize: "2rem" }}>{rr.title}</h1>
+      <h1>{rr.title}</h1>
       {sp.saved && <div className="notice ok">Saved. The new rules apply from your next workout.</div>}
       <p className="muted">
         Increments and rounding are in {u}. Each exercise shows only the settings its rule uses.
       </p>
       <p className="muted small">
-        Tracking one arm or leg at a time? Add the exercise twice in your Hevy routine: NextSet treats the first as left and the second as right, progresses each on its own reps, and shows the gap between them on the Progress page.
+        Working one arm or leg at a time? Add the exercise twice in your Hevy routine: NextSet treats the first as left and the second as right, progresses each on its own reps, and shows the gap between them on the Progress page.
       </p>
       <div className="card">
         <div className="row">
@@ -60,7 +62,7 @@ export default async function RoutineRulesPage({ params, searchParams }: { param
                 <div className="muted small" style={{ marginBottom: 8 }}>
                   From &quot;{preview.workout.title}&quot;.{" "}
                   {preview.written === "pending"
-                    ? "NextSet already processed this workout. The changes are waiting for your OK on the dashboard:"
+                    ? "NextSet already processed this workout. The changes are waiting for your OK on Home:"
                     : preview.written === "nochange"
                       ? "NextSet already processed this workout. No weights changed:"
                       : preview.written
@@ -75,7 +77,7 @@ export default async function RoutineRulesPage({ params, searchParams }: { param
                     </b>
                     {it.changed ? (
                       <div className="diff small">
-                        <span className="was">{summarizeSets(it.before, u)}</span> → <span className="now">{summarizeSets(it.after, u)}</span>
+                        <span className="was">{summarizeSets(it.before, u)}</span> <span className="now">{summarizeSets(it.after, u)}</span>
                       </div>
                     ) : (
                       <div className="muted small">No change</div>
@@ -92,14 +94,14 @@ export default async function RoutineRulesPage({ params, searchParams }: { param
         <input type="hidden" name="routineId" value={id} />
         <div className="card">
           <label className="check">
-            <input type="checkbox" name="enabled" defaultChecked={rr.enabled} /> NextSet manages this routine
+            <input type="checkbox" className="switch" name="enabled" defaultChecked={rr.enabled} /> <span>NextSet manages this routine</span>
           </label>
           <label className="check" style={{ marginTop: 10 }}>
-            <input type="checkbox" name="warmupsFollow" defaultChecked={rr.warmupsFollow !== false} />
+            <input type="checkbox" className="switch" name="warmupsFollow" defaultChecked={rr.warmupsFollow !== false} />
             <span>
               Warm-up sets follow the working weight
               <br />
-              <span className="muted small">60 → 62.5 kg turns a 40 kg warm-up into 42.5 kg</span>
+              <span className="muted small">Going from 60 to 62.5 kg turns a 40 kg warm-up into 42.5 kg</span>
             </span>
           </label>
         </div>
@@ -124,36 +126,36 @@ export default async function RoutineRulesPage({ params, searchParams }: { param
                 </select>
               </div>
               <div className="f f-increment">
-                <label>Increment ({u})</label>
-                <input type="number" step="0.25" min="0" name={`${k}__increment`} defaultValue={er.rule.increment} />
+                <label htmlFor={`${k}__increment`}>Increment ({u})</label>
+                <input type="number" step="0.25" min="0" id={`${k}__increment`} name={`${k}__increment`} defaultValue={er.rule.increment} />
               </div>
               <div className="f f-roundStep">
-                <label>Round to ({u})</label>
-                <input type="number" step="0.25" min="0.25" name={`${k}__roundStep`} defaultValue={er.rule.roundStep} />
+                <label htmlFor={`${k}__roundStep`}>Round to ({u})</label>
+                <input type="number" step="0.25" min="0.25" id={`${k}__roundStep`} name={`${k}__roundStep`} defaultValue={er.rule.roundStep} />
               </div>
               <div className="f f-repMin">
-                <label>Rep range low</label>
-                <input type="number" min="1" name={`${k}__repMin`} defaultValue={er.rule.repMin} placeholder="from routine" />
+                <label htmlFor={`${k}__repMin`}>Rep range low</label>
+                <input type="number" min="1" id={`${k}__repMin`} name={`${k}__repMin`} defaultValue={er.rule.repMin} placeholder="from routine" />
               </div>
               <div className="f f-repMax">
-                <label>Rep range high</label>
-                <input type="number" min="1" name={`${k}__repMax`} defaultValue={er.rule.repMax} placeholder="from routine" />
+                <label htmlFor={`${k}__repMax`}>Rep range high</label>
+                <input type="number" min="1" id={`${k}__repMax`} name={`${k}__repMax`} defaultValue={er.rule.repMax} placeholder="from routine" />
               </div>
               <div className="f f-targetReps">
-                <label>Target reps</label>
-                <input type="number" min="1" name={`${k}__targetReps`} defaultValue={er.rule.targetReps} placeholder="from routine" />
+                <label htmlFor={`${k}__targetReps`}>Target reps</label>
+                <input type="number" min="1" id={`${k}__targetReps`} name={`${k}__targetReps`} defaultValue={er.rule.targetReps} placeholder="from routine" />
               </div>
               <div className="f f-targetRpe">
-                <label>Target RPE</label>
-                <input type="number" min="5" max="10" step="0.5" name={`${k}__targetRpe`} defaultValue={er.rule.targetRpe ?? 8} />
+                <label htmlFor={`${k}__targetRpe`}>Target RPE</label>
+                <input type="number" min="5" max="10" step="0.5" id={`${k}__targetRpe`} name={`${k}__targetRpe`} defaultValue={er.rule.targetRpe ?? 8} />
               </div>
               <div className="f f-backoffPct">
-                <label>Back-off %</label>
-                <input type="number" min="50" max="100" name={`${k}__backoffPct`} defaultValue={Math.round((er.rule.backoffPct ?? 0.9) * 100)} />
+                <label htmlFor={`${k}__backoffPct`}>Back-off %</label>
+                <input type="number" min="50" max="100" id={`${k}__backoffPct`} name={`${k}__backoffPct`} defaultValue={Math.round((er.rule.backoffPct ?? 0.9) * 100)} />
               </div>
               <div className="f f-tier">
-                <label>GZCLP tier</label>
-                <select name={`${k}__tier`} defaultValue={er.rule.tier ?? "T1"}>
+                <label htmlFor={`${k}__tier`}>GZCLP tier</label>
+                <select id={`${k}__tier`} name={`${k}__tier`} defaultValue={er.rule.tier ?? "T1"}>
                   <option value="T1">T1</option>
                   <option value="T2">T2</option>
                 </select>
@@ -193,9 +195,9 @@ export default async function RoutineRulesPage({ params, searchParams }: { param
           </div>
         ))}
         <div className="save-bar">
-          <button className="btn primary big" type="submit">
+          <Submit className="btn primary big" busy="Saving">
             Save rules
-          </button>
+          </Submit>
         </div>
       </form>
     </div>

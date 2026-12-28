@@ -4,7 +4,7 @@ import { applyEdits, BADGE, noteList, occurrenceOf, pairExercises, plainTitle, t
 import { breakLength, breakPct, daysBetween } from "./rules/comeback";
 import { ease, progress } from "./rules/engine";
 import { loadText, usesStandardBar } from "./loading";
-import { replyFor, standingNotes } from "./replies";
+import { ourNotes, replyFor, standingNotes } from "./replies";
 import { guessRule } from "./rules/guess";
 import { isStalled } from "./rules/stall";
 import { autoSides, evenOutSides, resolveSide, SIDE_LABEL } from "./sides";
@@ -147,7 +147,7 @@ function addLoads(items: ChangeItem[], filled: RoutineRules, user: UserRecord) {
 
 /** The write that puts one exercise's new sets and note into Hevy. */
 function editFor(routine: Routine, i: ChangeItem): ExerciseEdit {
-  const note = (i.side && !i.heldForSide ? `(${SIDE_LABEL[i.side].toLowerCase()}) ${i.reason}` : i.reason) + (i.load ? ` Load ${i.load}.` : "");
+  const note = (i.side && !i.heldForSide ? `(${SIDE_LABEL[i.side].toLowerCase()}) ${i.reason}` : i.reason) + (i.load ? ` Load ${i.load}.` : "") + (i.stall ? " No new best in 3 sessions: type “deload” here to drop back and build up, or pick another way in NextSet." : "");
   return { index: i.index, exercise_template_id: i.templateId, sets: i.after, occurrence: occurrenceOf(routine.exercises, i.index), note };
 }
 
@@ -175,14 +175,15 @@ async function computeItems(client: HevyClient, routine: Routine, workout: Worko
     if (!er) continue;
     // Anything new they typed on this exercise in Hevy ("too heavy", "hurt") is an answer to NextSet.
     const standing = standingNotes(routineEx);
-    const reply = er.rule.kind === "hold" ? null : replyFor(done, er.state.notesSeen ?? standing, workout);
+    const reply = er.rule.kind === "hold" ? null : replyFor(done, er.state.notesSeen ?? standing, workout, ourNotes(routineEx));
     const r = progress(routineEx, done, { ...er.rule, stackKg: er.stack, seenKg: er.seenKg }, er.state, units, reply);
     if (standing.length || er.state.notesSeen) r.state = { ...r.state, notesSeen: standing };
     const side = resolveSide(er, auto);
     const item: ChangeItem = { side, index, templateId: er.templateId, title: er.title, ruleKind: er.rule.kind, changed: r.changed, before: routineEx.sets, after: r.sets, reason: r.reason, prevState: er.state, nextState: r.state, ...(reply ? { reply } : {}), done: done.sets.filter((x) => !x.type || x.type === "normal" || x.type === "failure").filter((x) => x.reps != null).map((x) => ({ weight_kg: x.weight_kg ?? null, reps: x.reps ?? null, rpe: x.rpe ?? null })) };
     guardJump(item, units);
     const raised = item.changed && (item.after.find((s) => s.type !== "warmup")?.weight_kg ?? 0) > (routineEx.sets.find((s) => s.type !== "warmup")?.weight_kg ?? 0);
-    if (er.rule.kind !== "hold" && !raised && withStalls && stallChecks.length < 4 && !stallChecks.some((x) => x.templateId === er.templateId)) stallChecks.push({ item, templateId: er.templateId });
+    const answered = er.stallSeenAt != null && Date.now() - Date.parse(er.stallSeenAt) < 14 * 864e5;
+    if (er.rule.kind !== "hold" && !raised && !answered && withStalls && stallChecks.length < 4 && !stallChecks.some((x) => x.templateId === er.templateId)) stallChecks.push({ item, templateId: er.templateId });
     items.push(item);
   }
   // Stall checks are independent Hevy calls: run them together.
@@ -190,7 +191,7 @@ async function computeItems(client: HevyClient, routine: Routine, workout: Worko
     stallChecks.map(async ({ item, templateId }) => {
     try {
       const st = isStalled(await client.exerciseHistory(templateId));
-      if (st.stalled && st.best) for (const it of items) if (it.templateId === templateId) it.stall = `No new best in 3 sessions (best estimated 1RM ${fmt(st.best, units)}). Consider a deload week or swapping the variation.`;
+      if (st.stalled && st.best) for (const it of items) if (it.templateId === templateId) it.stall = `No new best in 3 sessions (best estimated 1RM ${fmt(st.best, units)}).`;
     } catch {
       /* history is optional */
     }
@@ -664,7 +665,9 @@ export async function answerStuck(userId: string, routineId: string, key: string
   const seen = () =>
     updateRules(userId, (rec) => {
       const er = rec.routines[routineId]?.exercises[key];
-      if (er) er.stallSeen = latest?.id ?? "none";
+      if (!er) return;
+      er.stallSeen = latest?.id ?? "none";
+      er.stallSeenAt = new Date().toISOString();
     });
   if (choice === "keep") return void (await seen());
 

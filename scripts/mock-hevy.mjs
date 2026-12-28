@@ -62,9 +62,11 @@ http.createServer(async (req, res) => {
   }
   if (url.pathname === "/_workout") {
     // Log another session at whatever the routine says now, hitting `reps` on every set.
+    // note= is something the lifter typed on the first exercise; Hevy copies the routine's own notes in beside it.
+    const note = url.searchParams.get("note");
     const id = url.searchParams.get("id"); const reps = Number(url.searchParams.get("reps") || 12);
     state.workouts[id] = { id, title: "Push A", routine_id: "R1", created_at: new Date().toISOString(), missed: url.searchParams.get("missed") === "1",
-      exercises: state.routine.exercises.map((e) => ({ exercise_template_id: e.exercise_template_id, sets: e.sets.map((x) => ({ type: x.type, weight_kg: x.weight_kg, reps: x.type === "warmup" ? x.reps : reps })) })) };
+      exercises: state.routine.exercises.map((e, i) => ({ exercise_template_id: e.exercise_template_id, pinned_notes: [...(e.pinned_notes ?? []), ...(note && i === 0 ? [{ content: note }] : [])], sets: e.sets.map((x) => ({ type: x.type, weight_kg: x.weight_kg, reps: x.type === "warmup" ? x.reps : reps })) })) };
     return json(res, 200, { ok: true });
   }
   if (url.pathname === "/_fire") {
@@ -90,6 +92,7 @@ http.createServer(async (req, res) => {
   if (w) return state.workouts[w[1]] ? json(res, 200, state.workouts[w[1]]) : json(res, 404, { error: "nf" });
   const t = url.pathname.match(/^\/v1\/exercise_templates\/(\w+)$/);
   if (t) return json(res, 200, templates[t[1]]);
-  if (url.pathname.startsWith("/v1/exercise_history/")) return json(res, 200, { exercise_history: [] });
+  const h = url.pathname.match(/^\/v1\/exercise_history\/(\w+)$/);
+  if (h) return json(res, 200, { exercise_history: Object.values(state.workouts).flatMap((w) => w.exercises.filter((e) => e.exercise_template_id === h[1]).flatMap((e) => e.sets.map((x) => ({ workout_id: w.id, workout_start_time: w.created_at, exercise_template_id: h[1], weight_kg: x.weight_kg, reps: x.reps, set_type: x.type })))) });
   json(res, 404, { error: "no route " + url.pathname });
 }).listen(PORT, () => console.log("mock hevy on", PORT));

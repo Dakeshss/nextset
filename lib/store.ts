@@ -123,6 +123,8 @@ export interface ExerciseRule {
   equipment?: string;
   /** The change whose "stuck" question has been answered, so it isn't asked again. */
   stallSeen?: string;
+  /** When they answered, so a lift they chose to leave alone isn't raised again for two weeks. */
+  stallSeenAt?: string;
 }
 
 export interface RoutineRules {

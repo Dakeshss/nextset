@@ -41,18 +41,31 @@ export const standingNotes = (e: Pick<RoutineExercise, "notes" | "pinned_notes">
     .map((l) => l.trim())
     .filter((l) => l && !mine(l));
 
+/** NextSet's own note on an exercise, as it stands in the routine. */
+export const ourNotes = (e: Pick<RoutineExercise, "notes" | "pinned_notes">) =>
+  noteList(e)
+    .flatMap((n) => n.split("\n"))
+    .map((l) => l.trim())
+    .filter(mine);
+
 /**
  * What the lifter typed on this exercise during the workout. Hevy copies the
  * routine's notes into every workout, so anything that was already there
  * (their cues, NextSet's own note) is ignored, or a standing "keep it pain
  * free" would be read as a new message every time.
  */
-export function typedNotes(done: WorkoutExercise, known: string[]): string[] {
+export function typedNotes(done: WorkoutExercise, known: string[], ours: string[] = []): string[] {
   const had = new Set(known.map((k) => k.trim()));
   const out: string[] = [];
   for (const line of noteList(done).flatMap((n) => n.split("\n"))) {
     const l = line.trim();
-    if (!l || mine(l) || had.has(l)) continue;
+    if (!l || had.has(l)) continue;
+    if (mine(l)) {
+      // Typed straight onto the end of NextSet's own note.
+      const note = ours.find((o) => l.startsWith(o));
+      if (note) out.push(l.slice(note.length).trim());
+      continue;
+    }
     // Added to the end of a note that was already there.
     const base = known.find((k) => k.length > 3 && l.startsWith(k.trim()));
     out.push(base ? l.slice(base.trim().length).trim() : l);
@@ -61,8 +74,8 @@ export function typedNotes(done: WorkoutExercise, known: string[]): string[] {
 }
 
 /** A reply on this exercise, or an off day mentioned in the workout's description. */
-export function replyFor(done: WorkoutExercise, known: string[], workout: Pick<Workout, "description">): Reply | null {
-  for (const t of typedNotes(done, known)) {
+export function replyFor(done: WorkoutExercise, known: string[], workout: Pick<Workout, "description">, ours: string[] = []): Reply | null {
+  for (const t of typedNotes(done, known, ours)) {
     const r = readReply(t);
     if (r) return r;
   }

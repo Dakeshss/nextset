@@ -24,6 +24,11 @@ describe("reading replies typed in Hevy", () => {
     const known = ["Keep it pain free or stop if it hurts", "Elbows tucked"];
     expect(typedNotes(done(...known, "NextSet: Did 8, 8, 7 at 60 kg. You said it hurt."), known)).toEqual([]);
     expect(typedNotes(done(...known, "too heavy"), known)).toEqual(["too heavy"]);
+    // Typed onto the end of NextSet's own note: only the new part counts, not words NextSet wrote.
+    const ours = ["NextSet: Did 8, 8, 7. Type “deload” here to drop back."];
+    expect(typedNotes(done(...known, ours[0] + " too heavy"), known, ours)).toEqual(["too heavy"]);
+    expect(typedNotes(done(...known, ours[0]), known, ours)).toEqual([]);
+    expect(replyFor(done(...known, ours[0]), known, {}, ours)).toBeNull();
     expect(typedNotes(done("Elbows tucked, too heavy"), known)).toEqual([", too heavy"]);
     expect(typedNotes(done("Elbows tucked\ntoo heavy"), known)).toEqual(["too heavy"]);
     expect(replyFor(done(...known), known, {})).toBeNull();
