@@ -31,6 +31,7 @@
 @keyframes from-full { from { stroke-dashoffset: 0; } }
 @keyframes fill-in { from { stroke-dashoffset: 100; } }
 .sim .note { min-height: 100px; }
+.talk .note { min-height: 82px; } /* so nothing jumps between short and long answers */
 .sim-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-left: -12px; }
 .sim-tabs button { background: transparent; color: var(--muted); border: 0; border-radius: 99px; padding: 7px 12px; font: inherit; font-weight: 600; font-size: 0.92rem; cursor: pointer; transition: background 0.15s, color 0.15s; }
 .sim-tabs button:hover { color: var(--text); }
