@@ -1,8 +1,11 @@
 import Link from "next/link";
-import { currentUserId } from "@/lib/session";
+import { Suspense } from "react";
+import ConnectButton from "./components/ConnectButton";
+import LandingNotice from "./components/LandingNotice";
 import TrySimulator from "./components/TrySimulator";
 
-export const dynamic = "force-dynamic";
+// Built once and served ready-made, so nothing here may depend on who is visiting:
+// ConnectButton and LandingNotice fill those parts in from the browser.
 
 const RULES = [
   ["Double progression", "Every set reaches the top of your rep range, so add weight and drop back to the bottom.", "Hypertrophy, PPL"],
@@ -13,27 +16,12 @@ const RULES = [
   ["Hold", "Never touched. For accessories you run by feel.", "Anything"],
 ];
 
-// Fixed messages only: never print text taken from the URL.
-const SIGNIN_ERRORS: Record<string, string> = {
-  cancelled: "You cancelled the connection.",
-  hevy: "Hevy returned an error. Please try again.",
-  expired: "Sign-in expired. Please try again.",
-  failed: "Could not finish connecting to Hevy. Please try again.",
-};
-
-export default async function Home({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const sp = await searchParams;
-  let signedIn = false;
-  try {
-    signedIn = !!(await currentUserId());
-  } catch {
-    signedIn = false;
-  }
+export default function Home() {
   return (
     <>
-      {sp.error && <div className="notice err">{SIGNIN_ERRORS[String(sp.error)] ?? SIGNIN_ERRORS.failed}</div>}
-      {sp.deleted && <div className="notice ok">All your NextSet data has been deleted. To remove access fully, disconnect NextSet in your Hevy settings too.</div>}
-      {sp.signin && <div className="notice">Connect your Hevy account to continue.</div>}
+      <Suspense fallback={null}>
+        <LandingNotice />
+      </Suspense>
 
       <div className="hero hero-grid">
         <div>
@@ -48,15 +36,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
             <li>Every change explained, undo in one tap</li>
           </ul>
           <div className="cta-row">
-            {signedIn ? (
-              <Link className="btn primary big" href="/dashboard">
-                Open dashboard
-              </Link>
-            ) : (
-              <a className="btn primary big" href="/api/oauth/start">
-                Connect Hevy
-              </a>
-            )}
+            <ConnectButton />
             <a className="btn big" href="#try">
               Try it now
             </a>

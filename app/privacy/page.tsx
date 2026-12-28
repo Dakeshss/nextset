@@ -26,7 +26,7 @@ export default function Privacy() {
         <li>No ads and no third-party tracking.</li>
       </ul>
       <h3>Where it lives</h3>
-      <p>Data is stored with Netlify (Netlify Blobs), which hosts the app.</p>
+      <p>Data is stored with Netlify (Netlify Blobs), which hosts the app, on servers in the United States (Ohio).</p>
       <h3>Deleting your data</h3>
       <p>
         &quot;Delete all my data&quot; on the dashboard removes everything above immediately. To also remove NextSet&apos;s access, disconnect it in your Hevy account settings.
