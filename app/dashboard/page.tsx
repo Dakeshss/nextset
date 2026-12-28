@@ -116,7 +116,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const undoable = new Set<string>();
   for (const c of changes) if (await canUndo(user.userId, c, changes)) undoable.add(c.id);
   // An undone change can be redone only if nothing newer happened to that routine.
-  const redoable = new Set(changes.filter((c) => c.kind !== "comeback" && (c.status === "undone" || c.status === "nochange") && changes.find((x) => x.routineId === c.routineId)?.id === c.id).map((c) => c.id));
+  const redoable = new Set(changes.filter((c) => !c.kind && (c.status === "undone" || c.status === "nochange") && changes.find((x) => x.routineId === c.routineId)?.id === c.id).map((c) => c.id));
 
   return (
     <div className="stack">

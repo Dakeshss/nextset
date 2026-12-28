@@ -37,7 +37,7 @@ await press("Sync now");
 check("syncing again doesn't lower them twice", (await get("/_state")).puts.length === puts);
 await p.goto(APP + "/progress", { waitUntil: "networkidle0" });
 t = await text();
-check("Progress counts one session, not two", /hit \d of 1/.test(t) && t.includes("Eased back in after time off"), t.slice(0, 500));
+check("Progress counts one session, not two", /hit \d of 1/.test(t) && t.includes("Eased back"), t.slice(0, 500));
 await p.goto(APP + "/dashboard", { waitUntil: "networkidle0" });
 await press("Undo");
 check("undo puts the weights back", (await kg("BENCH")) === "62.5/62.5/62.5" && (await kg("OHP")) === "40/40/40", (await kg("BENCH")) + " " + (await kg("OHP")));

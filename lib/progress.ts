@@ -132,7 +132,7 @@ function bestE1rm(done: ChangeItem["done"]): number | null {
 /** Turn the change history into per-exercise progress. Pure, so it is unit-tested. */
 export function summarize(changes: ChangeRecord[], units: Units = "kg"): ProgressSummary {
   // A session that was redone is counted once, by its newest run.
-  const usable = changes.filter((c) => c.status !== "error" && c.error !== "redone" && !(c.kind === "comeback" && c.status !== "applied")).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const usable = changes.filter((c) => c.status !== "error" && c.error !== "redone" && !(c.kind && c.status !== "applied")).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const byExercise = new Map<string, ExerciseProgress>();
   for (const c of usable) {
     for (const item of c.items) {
@@ -140,7 +140,7 @@ export function summarize(changes: ChangeRecord[], units: Units = "kg"): Progres
       if (topKg(item.before) == null && topKg(item.after) == null) continue; // timed or bodyweight
       const key = `${item.templateId}:${item.side ?? ""}`;
       let ex = byExercise.get(key);
-      if (c.kind === "comeback") {
+      if (c.kind) {
         // Not a session: it moves the target, but isn't a hit or a miss.
         if (!ex) continue;
         ex.sessions.push({ changeId: c.id, date: c.createdAt, workoutTitle: c.workoutTitle, routineTitle: c.routineTitle, outcome: "break", beforeKg: topKg(item.before), afterKg: topKg(item.after), before: item.before, after: item.after, e1rmKg: null, reason: item.reason, undone: false });
@@ -223,7 +223,7 @@ export function summarize(changes: ChangeRecord[], units: Units = "kg"): Progres
   const sessions = exercises.reduce((n, e) => n + e.total, 0);
   const hits = exercises.reduce((n, e) => n + e.hits, 0);
   return {
-    workouts: new Set(usable.filter((c) => c.kind !== "comeback").map((c) => c.workoutId)).size,
+    workouts: new Set(usable.filter((c) => !c.kind).map((c) => c.workoutId)).size,
     sessions,
     hits,
     hitRate: sessions ? hits / sessions : 0,

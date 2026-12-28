@@ -1,4 +1,5 @@
 import type { ProgressResult, RoutineExercise, RoutineSet, RuleConfig, RuleState, Units, WorkoutExercise, WorkoutSet } from "../types";
+import type { Reply } from "../replies";
 import { fmt, roundKg, toKg } from "../units";
 
 export const GZCLP_STAGES: Record<"T1" | "T2", Array<[sets: number, reps: number]>> = {
@@ -265,7 +266,7 @@ function gzclp(c: Ctx): ProgressResult {
  * Work out the next session for one exercise.
  * Pure: no I/O, so every rule is unit-tested.
  */
-export function progress(routine: RoutineExercise, done: WorkoutExercise, rule: RuleConfig, state: RuleState, units: Units): ProgressResult {
+export function progress(routine: RoutineExercise, done: WorkoutExercise, rule: RuleConfig, state: RuleState, units: Units, reply: Reply | null = null): ProgressResult {
   const noChange = (reason: string): ProgressResult => ({ changed: false, sets: routine.sets.map((s) => ({ ...s })), reason, state });
   if (rule.kind === "hold") return noChange("Set to hold. No change.");
   const perf = performedWorking(done);
@@ -277,7 +278,7 @@ export function progress(routine: RoutineExercise, done: WorkoutExercise, rule: 
   for (const x of weights) counts.set(x, (counts.get(x) ?? 0) + 1);
   const base = [...counts.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0];
   const c: Ctx = { routine, done, rule, state, units, base: rule.kind === "topset" ? (perf[0].weight_kg ?? base) : base, perf, plannedCount: Math.max(1, workingSets(routine.sets).length) };
-  const r = run(c);
+  const r = reply ? answer(c, reply, run(c)) : run(c);
   // Remember this session for off-day detection (an off day itself isn't the new reference).
   if ((r as ProgressResult & { offDay?: boolean }).offDay) return r;
   const next: RuleState = { ...r.state, lastKg: c.base, lastReps: totalReps(perf), lastSets: perf.every((s) => s.weight_kg === c.base) ? perf.length : undefined };
@@ -288,6 +289,52 @@ export function progress(routine: RoutineExercise, done: WorkoutExercise, rule: 
     if (missed || c.base >= state.comebackKg - 0.01 || target >= state.comebackKg - 0.01) next.comebackKg = undefined;
   }
   return { ...r, state: next };
+}
+
+/**
+ * The lifter typed something on this exercise in Hevy: do what they said, and
+ * say so in the note. Replies only ever make things safer, except "too easy",
+ * which can't skip past a set that fell short of the range.
+ */
+function answer(c: Ctx, reply: Reply, normal: ProgressResult): ProgressResult {
+  const next = topWeight(normal.sets);
+  const did = `Did ${repsList(c.perf)} at ${w(c, c.base)}.`;
+  const at = (kg: number) => (c.rule.kind === "double" ? withRange(c, scaled(c, kg)) : scaled(c, kg));
+  // Not a fair test of the weight: leave everything as it was, and don't use it as the next comparison.
+  const uncounted = (msg: string) => ({ ...result(c, scaled(c, c.base), `${did} ${msg}`, c.state), offDay: true }) as ProgressResult;
+  switch (reply) {
+    case "hurt":
+      return uncounted(`You said it hurt, so this session doesn't count and the weight stays at ${w(c, c.base)}. Go lighter or skip it if it still hurts.`);
+    case "offday":
+      return next > c.base + 0.01 ? normal : uncounted(`You said it was a rough day, so it isn't counted as a miss. Same ${w(c, c.base)} next time.`);
+    case "hold":
+      return result(c, scaled(c, c.base), `${did} You said hold, so it stays at ${w(c, c.base)}.`, { ...normal.state, fails: 0 });
+    case "deload": {
+      const kg = Math.min(next, round(c, c.base * (1 - (c.rule.deloadPct ?? 0.1))));
+      return result(c, at(kg), `${did} You asked for a deload. Next: ${w(c, kg)}.`, { ...c.state, fails: 0 });
+    }
+    case "heavy": {
+      if (next < c.base - 0.01) return normal; // already coming down
+      const kg = round(c, c.base - inc(c));
+      return result(c, at(kg), `${did} You said it was too heavy. Next: ${w(c, kg)}.`, { ...c.state, fails: 0 });
+    }
+    case "easy": {
+      const { min } = repRange(c);
+      const short = c.perf.length < c.plannedCount || (c.rule.kind === "double" ? c.perf.some((s) => (s.reps ?? 0) < min) : next <= c.base + 0.01);
+      if (short) return { ...normal, reason: `${normal.reason} You said it was easy, but not every set got there yet.` };
+      const from = next > c.base + 0.01 ? next : c.base;
+      const kg = round({ ...c, base: from }, from + inc(c));
+      return result(c, at(kg), `${did} You said it was easy, so it goes up ${from > c.base + 0.01 ? "two steps" : "early"}. Next: ${w(c, kg)}.`, { ...c.state, fails: 0 });
+    }
+  }
+}
+
+/** Every working set moved in proportion, so back-off sets stay lighter than the top set. */
+function scaled(c: Ctx, kg: number): RoutineSet[] {
+  if (c.rule.kind !== "topset") return setWorkingWeight(c.routine.sets, kg);
+  const back = round({ ...c, base: kg }, kg * (c.rule.backoffPct ?? 0.9));
+  let i = 0;
+  return c.routine.sets.map((s) => (isWorking(s) ? { ...s, weight_kg: i++ === 0 ? kg : back } : { ...s }));
 }
 
 const topWeight = (sets: RoutineSet[]) => Math.max(0, ...workingSets(sets).map((s) => s.weight_kg ?? 0));

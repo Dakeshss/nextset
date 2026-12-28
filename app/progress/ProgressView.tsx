@@ -10,7 +10,7 @@ const OUTCOME: Record<Outcome, { label: string; mark: string; cls: string }> = {
   held: { label: "Same as last time", mark: "–", cls: "o-held" },
   missed: { label: "Missed target", mark: "✗", cls: "o-missed" },
   deload: { label: "Deload", mark: "↓", cls: "o-deload" },
-  break: { label: "Eased back in after time off", mark: "↺", cls: "o-held" },
+  break: { label: "Eased back", mark: "↺", cls: "o-held" },
 };
 
 /** An estimate, to the nearest half: "24.5 kg". */

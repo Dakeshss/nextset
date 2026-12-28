@@ -1,3 +1,4 @@
+import type { Reply } from "./replies";
 import type { RuleConfig, RuleState, RoutineSet, Units, Routine } from "./types";
 import type { ExerciseEdit } from "./routine";
 
@@ -91,6 +92,9 @@ export interface UserRecord {
   sessionVersion?: number;
   /** Routines in Hevy that NextSet isn't set up for, from the last refresh. */
   otherRoutines?: Array<{ id: string; title: string }>;
+  /** Say which plates to load on barbell lifts (default on), and what the bar weighs in the lifter's units. */
+  plates?: boolean;
+  bar?: number;
   /** Ease back in after time off (default on). */
   comeback?: boolean;
   /** When the last workout in Hevy ended, from any routine. */
@@ -115,6 +119,10 @@ export interface ExerciseRule {
   stack?: number[];
   /** Weights logged on this exercise, in kg (learned from workouts). */
   seenKg?: number[];
+  /** Hevy's equipment type, for working out which plates to load. */
+  equipment?: string;
+  /** The change whose "stuck" question has been answered, so it isn't asked again. */
+  stallSeen?: string;
 }
 
 export interface RoutineRules {
@@ -147,6 +155,10 @@ export interface ChangeItem {
   side?: "left" | "right";
   /** This side earned a jump but is waiting for the other side. */
   heldForSide?: boolean;
+  /** Plates to load for the new weight, e.g. "20 + 1.25 a side". */
+  load?: string;
+  /** What the lifter told NextSet by typing on the exercise in Hevy. */
+  reply?: Reply;
   /** The weight it earned, when heldForSide. */
   earnedKg?: number;
 }
@@ -162,11 +174,13 @@ export interface ChangeRecord {
   routineTitle: string;
   createdAt: string;
   status: ChangeStatus;
-  /** "comeback": lighter weights after time off, not the result of a workout. */
-  kind?: "comeback";
+  /** Not the result of a workout. "comeback": lighter weights after time off. "reset": the lifter's answer to a stuck lift. */
+  kind?: "comeback" | "reset";
   /** Comeback: when the break started (ms) and how much was taken off (0.1 = 10%). */
   breakFrom?: number;
   breakPct?: number;
+  /** A rule this change also edited, so undo can put it back. */
+  ruleBefore?: { key: string; rule: RuleConfig };
   items: ChangeItem[];
   edits: ExerciseEdit[];
   error?: string;

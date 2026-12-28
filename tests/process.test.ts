@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HevyClient } from "../lib/hevy";
-import { approveChange, buildRoutineRules, easeBackIn, previewRoutine, processWorkout, redoChange, refreshRoutines, setRoutineStatus, syncUser, undoChange } from "../lib/process";
+import { answerStuck, approveChange, buildRoutineRules, easeBackIn, previewRoutine, processWorkout, redoChange, refreshRoutines, setRoutineStatus, syncUser, undoChange } from "../lib/process";
 import { getRules, listChanges, MemoryKV, saveUser, setKV, updateRules, type UserRecord, getKV, keys } from "../lib/store";
 import type { ExerciseTemplate, Routine, Workout } from "../lib/types";
 
@@ -641,5 +641,125 @@ describe("comeback after time off", () => {
     await syncUser("U1", client());
     const u = (await getKV().get<UserRecord>(keys.user("U1")))!.value;
     expect(u.lastWorkoutAt).toBe("2026-12-21T09:00:00.000Z");
+  });
+});
+
+describe("answering NextSet from inside Hevy", () => {
+  const withNotes = (id: string, bench: number[], notes: string[], extra: Partial<Workout> = {}): Workout => {
+    const w = { ...workout(id, bench, [5, 5, 5, 5, 5]), ...extra };
+    w.exercises[0].pinned_notes = ["Elbows tucked", "Slow eccentric", ...notes].map((content) => ({ content }));
+    return w;
+  };
+  const kg = (i: number) => hevy.routines.get("R1")!.exercises[i].sets.at(-1)!.weight_kg;
+  const note = (i: number) => (hevy.routines.get("R1")!.exercises[i].pinned_notes ?? []).map((n) => n.content).find((n) => n.startsWith("NextSet:"));
+
+  it("does what the note says, writes back what it understood, and leaves the other lifts alone", async () => {
+    await manage();
+    hevy.workouts.set("W1", withNotes("W1", [12, 12, 12], ["shoulder hurt"]));
+    await processWorkout("U1", "W1", client());
+    expect(kg(0)).toBe(60);
+    expect(note(0)).toMatch(/You said it hurt/);
+    expect(kg(1)).toBe(105);
+    expect((await listChanges("U1", 1))[0].items[0].reply).toBe("hurt");
+  });
+
+  it("isn't fooled by notes that were already in the routine, or its own", async () => {
+    const r = routine();
+    r.exercises[0].pinned_notes = [{ content: "Stop if it hurts" }];
+    hevy.routines.set("R1", r);
+    await manage();
+    const w = workout("W1", [12, 12, 12], [5, 5, 5, 5, 5]);
+    w.exercises[0].pinned_notes = [{ content: "Stop if it hurts" }, { content: "NextSet: You said it hurt" }];
+    hevy.workouts.set("W1", w);
+    await processWorkout("U1", "W1", client());
+    expect(kg(0)).toBe(62.5);
+  });
+
+  it("reads a reply once when Hevy saves it into the routine, and hears it again when typed again", async () => {
+    await manage();
+    hevy.workouts.set("W0", workout("W0", [10, 10, 9], [5, 5, 5, 5, 5]));
+    await processWorkout("U1", "W0", client()); // knows the standing notes now
+    // They typed "too heavy" and let Hevy update the routine with it.
+    hevy.routines.get("R1")!.exercises[0].pinned_notes = [{ content: "Elbows tucked" }, { content: "Slow eccentric" }, { content: "too heavy" }];
+    hevy.workouts.set("W1", withNotes("W1", [9, 8, 8], ["too heavy"]));
+    await processWorkout("U1", "W1", client());
+    expect(kg(0)).toBe(57.5);
+    // Next session the note is still there: old news.
+    const w2 = withNotes("W2", [10, 10, 10], ["too heavy"]);
+    for (const x of w2.exercises[0].sets) if (x.type === "normal") x.weight_kg = 57.5;
+    hevy.workouts.set("W2", w2);
+    await processWorkout("U1", "W2", client());
+    expect(kg(0)).toBe(57.5);
+    expect(note(0)).not.toMatch(/too heavy/);
+  });
+
+  it("a rough day in the workout description saves every lift from a miss", async () => {
+    await manage();
+    hevy.workouts.set("W1", withNotes("W1", [6, 5, 5], [], { description: "slept badly" }));
+    await processWorkout("U1", "W1", client());
+    expect((await getRules("U1")).routines.R1.exercises["0:BENCH"].state.fails ?? 0).toBe(0);
+  });
+
+  it("says which plates to load on a barbell, in the note and nowhere else", async () => {
+    await manage();
+    hevy.workouts.set("W1", workout("W1", [12, 12, 12], [5, 5, 5, 5, 4]));
+    await processWorkout("U1", "W1", client());
+    expect(note(0)).toMatch(/Next: 62\.5 kg, aim for 8-12 reps\. Load 20 \+ 1\.25 a side\.$/);
+    expect(note(1)).not.toMatch(/Load/); // weight didn't change
+    const [c] = await listChanges("U1", 1);
+    expect(c.items[0].load).toBe("20 + 1.25 a side");
+    expect(c.items[0].reason).not.toMatch(/Load/);
+  });
+  it("plate loading can be turned off", async () => {
+    await saveUser(user({ plates: false }));
+    await manage();
+    hevy.workouts.set("W1", workout("W1", [12, 12, 12], [5, 5, 5, 5, 4]));
+    await processWorkout("U1", "W1", client());
+    expect(note(0)).not.toMatch(/Load/);
+  });
+});
+
+describe("a stuck lift", () => {
+  const ready = async () => {
+    await manage();
+    hevy.workouts.set("W1", workout("W1", [10, 10, 9], [5, 5, 5, 5, 4]));
+    await processWorkout("U1", "W1", client());
+  };
+  it("drop back: lighter now, remembers the old weight, undoes cleanly", async () => {
+    await ready();
+    await answerStuck("U1", "R1", "0:BENCH", "drop", client());
+    expect(hevy.routines.get("R1")!.exercises[0].sets.map((s) => s.weight_kg)).toEqual([37.5, 55, 55, 55]);
+    let er = (await getRules("U1")).routines.R1.exercises["0:BENCH"];
+    expect(er.state.comebackKg).toBe(60);
+    expect(er.stallSeen).toBeTruthy();
+    const [c] = await listChanges("U1", 1);
+    expect(c).toMatchObject({ kind: "reset", status: "applied" });
+    await undoChange("U1", c.id, client());
+    expect(hevy.routines.get("R1")!.exercises[0].sets.at(-1)!.weight_kg).toBe(60);
+    er = (await getRules("U1")).routines.R1.exercises["0:BENCH"];
+    expect(er.state.comebackKg).toBeUndefined();
+  });
+  it("wider range: changes the rule and Hevy together, and undo puts both back", async () => {
+    await ready();
+    await answerStuck("U1", "R1", "0:BENCH", "range", client());
+    expect(hevy.routines.get("R1")!.exercises[0].sets.at(-1)).toMatchObject({ weight_kg: 60, rep_range: { start: 8, end: 15 } });
+    expect((await getRules("U1")).routines.R1.exercises["0:BENCH"].rule.repMax).toBe(15);
+    hevy.workouts.set("W2", workout("W2", [12, 12, 12], [5, 5, 5, 5, 5]));
+    await processWorkout("U1", "W2", client());
+    expect(hevy.routines.get("R1")!.exercises[0].sets.at(-1)!.weight_kg).toBe(60); // 12s aren't the top any more
+  });
+  it("undoing a wider range restores the rule", async () => {
+    await ready();
+    const before = (await getRules("U1")).routines.R1.exercises["0:BENCH"].rule;
+    await answerStuck("U1", "R1", "0:BENCH", "range", client());
+    await undoChange("U1", (await listChanges("U1", 1))[0].id, client());
+    expect((await getRules("U1")).routines.R1.exercises["0:BENCH"].rule).toEqual(before);
+    expect(hevy.routines.get("R1")!.exercises[0].sets.at(-1)!.rep_range).toEqual({ start: 8, end: 12 });
+  });
+  it("keep going writes nothing", async () => {
+    await ready();
+    const puts = hevy.puts.length;
+    await answerStuck("U1", "R1", "0:BENCH", "keep", client());
+    expect(hevy.puts).toHaveLength(puts);
   });
 });
