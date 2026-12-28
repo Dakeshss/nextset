@@ -25,8 +25,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <span className="mark">↑</span> NextSet
             </Link>
             <nav className="links">
-              <Link href="/dashboard">Dashboard</Link>
-              <Link href="/progress">Progress</Link>
+              {/* Personal pages: loading them ahead of a click only wastes server time. */}
+              <Link href="/dashboard" prefetch={false}>Dashboard</Link>
+              <Link href="/progress" prefetch={false}>Progress</Link>
               <Link href="/privacy">Privacy</Link>
             </nav>
           </div>
