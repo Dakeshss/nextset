@@ -82,7 +82,6 @@ export function PlateMark({ size = 28 }: { size?: number }) {
   return (
     <svg viewBox="0 0 64 64" width={size} height={size} aria-hidden="true" className="mark">
       <circle cx="32" cy="32" r="32" fill="var(--go)" />
-      <circle cx="32" cy="32" r="25.5" fill="none" stroke="var(--ink)" strokeOpacity=".28" strokeWidth="2.5" />
       <path d="M32 14.5 L46.5 31 H38 V49 H26 V31 H17.5 Z" fill="var(--ink)" />
     </svg>
   );

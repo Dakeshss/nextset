@@ -5,7 +5,7 @@ import puppeteer from "puppeteer-core";
 
 const font = readFileSync("node_modules/@fontsource-variable/archivo/files/archivo-latin-standard-normal.woff2").toString("base64");
 const css = `@font-face{font-family:A;src:url(data:font/woff2;base64,${font});font-weight:100 900;font-stretch:62% 125%}*{margin:0;box-sizing:border-box}body{font-family:A;background:transparent}`;
-const mark = (ring = 1) => `<circle cx="32" cy="32" r="32" fill="#63e58b"/><circle cx="32" cy="32" r="25.5" fill="none" stroke="#06200f" stroke-opacity="${0.28 * ring}" stroke-width="2.5"/><path d="M32 14.5 46.5 31H38v18H26V31h-8.500Z" fill="#06200f"/>`;
+const mark = () => `<circle cx="32" cy="32" r="32" fill="#63e58b"/><path d="M32 14.5 46.5 31H38v18H26V31h-8.500Z" fill="#06200f"/>`;
 const icon = (size, bg, scale) => `<style>${css}</style><div style="width:${size}px;height:${size}px;background:${bg};display:grid;place-items:center"><svg viewBox="0 0 64 64" width="${size * scale}">${mark()}</svg></div>`;
 
 const pt = (r, d) => `${100 + r * Math.cos(((d - 90) * Math.PI) / 180)} ${100 + r * Math.sin(((d - 90) * Math.PI) / 180)}`;
