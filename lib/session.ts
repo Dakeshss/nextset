@@ -2,7 +2,8 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { config } from "./config";
 import { hmacHex, safeEqual } from "./crypto";
-import { getUser } from "./store";
+import { getUser, type UserRecord } from "./store";
+import { validTz } from "./when";
 
 const COOKIE = "ns_session";
 const MAX_AGE = 60 * 60 * 24 * 180; // 180 days
@@ -45,12 +46,40 @@ export async function currentUserId(): Promise<string | null> {
   return readSession((await cookies()).get(COOKIE)?.value)?.userId ?? null;
 }
 
-/** The signed-in user, or a redirect to the landing page. */
-export async function requireUser() {
+/** The signed-in user, or null. */
+export async function signedInUser(): Promise<UserRecord | null> {
   const s = readSession((await cookies()).get(COOKIE)?.value);
   const user = s ? await getUser(s.userId) : null;
-  if (!user || (user.sessionVersion ?? 0) !== s!.version) redirect("/?signin=1");
-  return user;
+  return user && (user.sessionVersion ?? 0) === s!.version ? user : null;
+}
+
+/** The signed-in user, or a redirect to the landing page. */
+export async function requireUser(): Promise<UserRecord> {
+  return (await signedInUser()) ?? redirect("/?signin=1");
+}
+
+/**
+ * The signed-in user plus something of theirs, read at the same time instead of one after
+ * the other. The signature proves whose cookie it is; nothing is returned if it was cancelled.
+ */
+export async function requireUserWith<T>(load: (userId: string) => Promise<T>): Promise<[UserRecord, T]> {
+  const id = await currentUserId();
+  const data = id ? load(id) : null;
+  data?.catch(() => {}); // reported below, once we know they're signed in
+  const user = await requireUser();
+  return [user, await (data ?? load(user.userId))];
+}
+
+/** The time zone to write dates in, from the cookie the browser sets (see TimeZone). */
+export async function viewerTz(): Promise<string> {
+  const raw = (await cookies()).get("tz")?.value;
+  let tz = raw;
+  try {
+    tz = raw && decodeURIComponent(raw);
+  } catch {
+    /* not ours */
+  }
+  return validTz(tz);
 }
 
 export async function clearSession() {

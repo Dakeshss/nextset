@@ -1,12 +1,12 @@
 import Link from "next/link";
-import { after } from "next/server";
 import { answerStuckLift, approve, redo, refreshNow, reject, syncNow, undo } from "@/app/actions";
+import Freshen from "@/app/components/Freshen";
 import HomeView from "@/app/components/HomeView";
 import Submit from "@/app/components/Submit";
 import { setsUpdated } from "@/lib/edits";
 import { homeModel } from "@/lib/home";
-import { canUndo, refreshRoutines, syncUser } from "@/lib/process";
-import { requireUser } from "@/lib/session";
+import { canUndo } from "@/lib/process";
+import { requireUserWith, viewerTz } from "@/lib/session";
 import { getRules, HISTORY_CAP, listChanges, type ChangeRecord } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
@@ -26,23 +26,15 @@ const withId = (c: ChangeRecord) => <input type="hidden" name="changeId" value={
 
 export default async function Dashboard({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
-  const user = await requireUser();
-  // Pick up edits made to routines in Hevy on every visit (30 s guard against double loads).
-  const refreshed = sp.refreshed ? null : await refreshRoutines(user.userId, undefined, 30_000, user).catch((e) => (console.error("refreshRoutines", e), null));
-  // If Hevy's webhook didn't reach us, opening NextSet still picks up the workout: check for missed
-  // ones (at most every 2 minutes), wait up to 4 s so the result shows now, and let the rest finish after.
-  if (user.setupDone && !user.disconnected && (!user.lastSyncAt || Date.now() - Date.parse(user.lastSyncAt) > Number(process.env.NEXTSET_SYNC_EVERY_MS ?? 120_000))) {
-    const job = syncUser(user.userId).catch((e) => (console.error("dashboard sync", e), null));
-    after(() => job);
-    await Promise.race([job, new Promise((r) => setTimeout(r, 4_000))]);
-  }
-  const [rules, history] = await Promise.all([getRules(user.userId), listChanges(user.userId, HISTORY_CAP)]);
+  // Show what we already have, now. Freshen checks Hevy behind the page and redraws it if anything is new.
+  const [user, [rules, history]] = await requireUserWith((id) => Promise.all([getRules(id), listChanges(id, HISTORY_CAP)]));
+  const tz = await viewerTz();
   const changes = history.slice(0, 40);
   const undoable = new Set<string>();
   for (const c of changes) if (await canUndo(user.userId, c, changes)) undoable.add(c.id);
   // An undone change can be redone only if nothing newer happened to that routine.
   const redoable = new Set(changes.filter((c) => !c.kind && (c.status === "undone" || c.status === "nochange") && changes.find((x) => x.routineId === c.routineId)?.id === c.id).map((c) => c.id));
-  const unmanaged = (refreshed?.otherRoutines ?? user.otherRoutines ?? []).filter((o) => !rules.routines[o.id]);
+  const unmanaged = (user.otherRoutines ?? []).filter((o) => !rules.routines[o.id]);
   const now = Date.now();
 
   return (
@@ -64,6 +56,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         units={user.units}
         setsUpdated={setsUpdated(history, now - 30 * 864e5)}
         now={now}
+        tz={tz}
         slots={{
           rulesHref: (id) => `/routines/${id}`,
           approve: (c) => (
@@ -108,11 +101,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           ),
         }}
         tools={
-          <form action={syncNow}>
-            <Submit className="btn" busy="Checking Hevy">
-              Sync now
-            </Submit>
-          </form>
+          <div className="head-tools">
+            {user.setupDone && !user.disconnected && <Freshen />}
+            <form action={syncNow}>
+              <Submit className="btn" busy="Checking Hevy">
+                Sync now
+              </Submit>
+            </form>
+          </div>
         }
         below={
           <div className="actions" style={{ alignItems: "center" }}>

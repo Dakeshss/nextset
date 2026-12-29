@@ -8,3 +8,9 @@ next-env.d.ts
 
 # Copied from node_modules when building
 public/stack/ort*
+
+# Made by scripts/static-pages.mjs on Netlify
+public/index.html
+public/demo.html
+public/privacy.html
+public/manifest.webmanifest

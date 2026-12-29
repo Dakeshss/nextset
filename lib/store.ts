@@ -175,6 +175,8 @@ export interface ChangeRecord {
   routineId: string;
   routineTitle: string;
   createdAt: string;
+  /** When the workout itself finished. createdAt is when NextSet got to it. Older records don't have it. */
+  trainedAt?: string;
   status: ChangeStatus;
   /** Not the result of a workout. "comeback": lighter weights after time off. "reset": the lifter's answer to a stuck lift. */
   kind?: "comeback" | "reset";

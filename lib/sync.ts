@@ -1,5 +1,8 @@
 import { syncUser } from "./process";
-import { getKV, getUser, listUserIds } from "./store";
+import { getKV, getUser, listUserIds, type UserRecord } from "./store";
+
+/** Has it been long enough to look for missed workouts again? (2 minutes) */
+export const syncDue = (u: Pick<UserRecord, "lastSyncAt">) => !u.lastSyncAt || Date.now() - Date.parse(u.lastSyncAt) > Number(process.env.NEXTSET_SYNC_EVERY_MS ?? 120_000);
 
 /**
  * Safety net for missed webhooks. Scheduled functions get about 30 s, so each

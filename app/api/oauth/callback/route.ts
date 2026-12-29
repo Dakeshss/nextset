@@ -23,6 +23,8 @@ export async function GET(req: NextRequest) {
     const existing = await getUser(t.user_id);
     console.log("oauth: user read ok", Date.now() - t0, "ms");
     await saveUser({
+      // Signing in again keeps every setting: only what Hevy just told us is new.
+      ...existing,
       userId: t.user_id,
       username: t.username ?? existing?.username ?? "lifter",
       profilePic: t.profile_pic ?? existing?.profilePic ?? null,
@@ -30,7 +32,6 @@ export async function GET(req: NextRequest) {
       units: existing?.units ?? "kg",
       askFirst: existing?.askFirst ?? false,
       connectedAt: existing?.connectedAt ?? new Date().toISOString(),
-      lastSyncAt: existing?.lastSyncAt,
       setupDone: existing?.setupDone ?? false,
       // A new account starts at a fresh version, so a cookie from before a "delete my data" never works again.
       sessionVersion: existing?.sessionVersion ?? Math.floor(Date.now() / 1000),

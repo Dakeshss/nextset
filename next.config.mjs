@@ -13,6 +13,8 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   images: { unoptimized: true },
+  // Next packs an image resizer (37 of the server's 49 MB) that NextSet never uses. Without it the server starts faster.
+  outputFileTracingExcludes: { "*": ["node_modules/@img/**", "node_modules/sharp/**"] },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

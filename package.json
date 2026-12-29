@@ -5,7 +5,7 @@
   "description": "Automatic progressive overload for your own Hevy routines.",
   "scripts": {
     "dev": "next dev",
-    "build": "node scripts/copy-reader.mjs && next build",
+    "build": "node scripts/copy-reader.mjs && next build && node scripts/static-pages.mjs",
     "start": "next start",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

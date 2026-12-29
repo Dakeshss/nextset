@@ -6,6 +6,7 @@ import { demoAnswer, demoRules, demoUndo, demoWorld, finishNext } from "@/lib/de
 import { setsUpdated } from "@/lib/edits";
 import { homeModel } from "@/lib/home";
 import { summarize } from "@/lib/progress";
+import { validTz } from "@/lib/when";
 import HomeView from "./HomeView";
 
 type Tab = "home" | "progress";
@@ -21,7 +22,10 @@ export default function DemoApp() {
   const [saved, setSaved] = useState<string | null>(null);
   const top = useRef<HTMLDivElement>(null);
   const changes = useMemo(() => world.changes.slice(0, 12), [world]);
-  const now = Date.parse(world.changes[0].createdAt) + 864e5 / 2;
+  // Built with fixed dates (this page is ready-made), then moved to end yesterday, in the visitor's time zone.
+  const [clock, setClock] = useState<{ now: number; tz: string } | null>(null);
+  const now = Math.max(clock?.now ?? 0, Date.parse(world.changes[0].createdAt));
+  const tz = clock?.tz ?? "UTC";
   const model = useMemo(() => homeModel(demoRules(world), world.changes, "kg"), [world]);
   const summary = useMemo(() => summarize([...world.changes].reverse(), "kg"), [world]);
   // Only the newest change to each routine can be undone, like the real one.
@@ -29,6 +33,8 @@ export default function DemoApp() {
 
   useEffect(() => {
     if (window.location.hash === "#progress") setTab("progress");
+    setClock({ now: Date.now(), tz: validTz(Intl.DateTimeFormat().resolvedOptions().timeZone) });
+    setWorld(demoWorld(new Date()));
   }, []);
 
   const show = (t: Tab) => {
@@ -65,6 +71,7 @@ export default function DemoApp() {
             units="kg"
             setsUpdated={setsUpdated(world.changes, now - 30 * 864e5)}
             now={now}
+            tz={tz}
             tools={
               <button className="btn primary big" onClick={finish}>
                 Finish the next workout
@@ -90,7 +97,7 @@ export default function DemoApp() {
       ) : (
         <>
           <h1>Progress</h1>
-          <ProgressView summary={summary} units="kg" />
+          <ProgressView summary={summary} units="kg" tz={tz} />
         </>
       )}
     </div>

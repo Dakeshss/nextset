@@ -1,12 +1,12 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { summarizeSets } from "@/lib/format";
-import { ago, headline, type HomeLift, type HomeRoutine, type Stuck } from "@/lib/home";
+import { headline, type HomeLift, type HomeRoutine, type Stuck } from "@/lib/home";
 import { itemFills } from "@/lib/plate";
 import type { StuckChoice } from "@/lib/process";
 import type { ChangeRecord } from "@/lib/store";
 import type { Units } from "@/lib/types";
-import LocalTime from "./LocalTime";
+import { ago, fullTime } from "@/lib/when";
 import Plate from "./Plate";
 
 /**
@@ -65,12 +65,12 @@ function Lift({ l, units, tone }: { l: HomeLift; units: Units; tone: "go" | "wai
   );
 }
 
-function RoutineStatus({ r, now }: { r: HomeRoutine; now: number }) {
-  const text = r.status === "ready" ? "Ready in Hevy" : r.status === "waiting" ? "Waiting for your OK" : r.status === "new" ? "Waiting for its first workout" : "Off";
+function RoutineStatus({ r, now, tz }: { r: HomeRoutine; now: number; tz: string }) {
+  const text = r.status === "ready" ? "Ready in Hevy" : r.status === "waiting" ? "Waiting for your OK" : r.status === "undone" ? "Last update undone" : r.status === "new" ? "Waiting for its first workout" : "Off";
   return (
     <span className={`pill ${r.status === "ready" ? "applied" : r.status === "waiting" ? "pending" : ""}`}>
       {text}
-      {r.lastAt && r.status !== "off" && <span className="muted">trained {ago(r.lastAt, now)}</span>}
+      {r.lastAt && r.status !== "off" && <span className="muted">trained {ago(r.lastAt, now, tz)}</span>}
     </span>
   );
 }
@@ -106,7 +106,7 @@ function ChangeBody({ c, units, slots, can }: { c: ChangeRecord; units: Units; s
   );
 }
 
-export default function HomeView({ next, others, stuck, changes, undoable, redoable, units, setsUpdated, now, slots, tools, below }: { next: HomeRoutine | null; others: HomeRoutine[]; stuck: Stuck[]; changes: ChangeRecord[]; undoable: Set<string>; redoable: Set<string>; units: Units; setsUpdated: number; now: number; slots: HomeSlots; tools?: ReactNode; below?: ReactNode }) {
+export default function HomeView({ next, others, stuck, changes, undoable, redoable, units, setsUpdated, now, tz, slots, tools, below }: { next: HomeRoutine | null; others: HomeRoutine[]; stuck: Stuck[]; changes: ChangeRecord[]; undoable: Set<string>; redoable: Set<string>; units: Units; setsUpdated: number; now: number; tz: string; slots: HomeSlots; tools?: ReactNode; below?: ReactNode }) {
   const pending = changes.filter((c) => c.status === "pending");
   const rest = changes.filter((c) => c.status !== "pending" && c.error !== "redone");
   const ready = [next, ...others].filter((r) => r?.status === "ready").length;
@@ -119,7 +119,7 @@ export default function HomeView({ next, others, stuck, changes, undoable, redoa
             {STATUS[c.status]}
           </span>
           <span className="muted small" style={{ fontWeight: 450 }}>
-            <LocalTime iso={c.createdAt} />
+            <time dateTime={c.createdAt}>{fullTime(c.createdAt, tz)}</time>
           </span>
           <span style={{ display: "block", marginTop: 2 }}>{c.kind ? c.workoutTitle : `${c.workoutTitle}: ${headline(c, units)}`}</span>
         </span>
@@ -179,7 +179,7 @@ export default function HomeView({ next, others, stuck, changes, undoable, redoa
           <section className="next" aria-label="Up next">
             <div className="next-head">
               <h2>{next.title}</h2>
-              <RoutineStatus r={next} now={now} />
+              <RoutineStatus r={next} now={now} tz={tz} />
             </div>
             {next.lifts.map((l) => (
               <Lift key={l.key} l={l} units={units} tone={next.status === "waiting" ? "wait" : "go"} />
@@ -207,7 +207,7 @@ export default function HomeView({ next, others, stuck, changes, undoable, redoa
                   </Link>
                 )}
               </div>
-              <RoutineStatus r={r} now={now} />
+              <RoutineStatus r={r} now={now} tz={tz} />
               <div className="mini">
                 {r.lifts.map((l) => (
                   <div key={l.key}>

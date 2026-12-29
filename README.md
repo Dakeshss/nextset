@@ -86,10 +86,11 @@ If a webhook doesn't arrive, opening NextSet or the hourly check picks the worko
 
 ## Engineering
 
-- **196 unit tests**: every rule in kg and lb, replies typed in Hevy, crashes before and after the Hevy write, duplicate webhooks, token refresh races, undo, redo, left/right pairs and reading weight stacks.
-- **108 browser checks** in six scripts ([`scripts/`](scripts)) that run the whole flow against a mock Hevy: connecting, workouts, replies, stuck lifts, comebacks, approvals, undo, export, reading a weight stack photo, the demo and the landing page.
+- **217 unit tests**: every rule in kg and lb, replies typed in Hevy, crashes before and after the Hevy write, duplicate webhooks, token refresh races, undo, redo, left/right pairs and reading weight stacks.
+- **109 browser checks** in six scripts ([`scripts/`](scripts)) that run the whole flow against a mock Hevy: connecting, workouts, replies, stuck lifts, comebacks, approvals, undo, export, reading a weight stack photo, the demo and the landing page.
 - **Accessible:** no WCAG A or AA problems found by axe on any page, and the animations switch off with your phone's reduced-motion setting.
-- **Fast pages:** 300 saved workouts load in 2 storage requests instead of 601 ([`bench/latency.ts`](bench/latency.ts), simulated latency).
+- **Fast pages:** Home shows in 0.1 s and checks Hevy behind the page, instead of making you wait 4.6 s for it. Setting up ten routines takes 2 to 3 s instead of 26 ([`bench/speed.ts`](bench/speed.ts), simulated delays). The landing page and demo are plain files on a CDN.
+- **Hard to lose a workout:** the place NextSet has checked up to only moves on once every workout before it is dealt with, and a write cut off part-way is finished later, once. [Tests](tests/audit.test.ts)
 - **Secure:** tokens encrypted with AES-256-GCM, signed webhooks, sessions that expire and can be revoked on every device.
 - **Stack:** Next.js 15 on Netlify, with Netlify Blobs for storage and one scheduled function. No database to set up.
 

@@ -143,7 +143,7 @@ export function summarize(changes: ChangeRecord[], units: Units = "kg"): Progres
       if (c.kind) {
         // Not a session: it moves the target, but isn't a hit or a miss.
         if (!ex) continue;
-        ex.sessions.push({ changeId: c.id, date: c.createdAt, workoutTitle: c.workoutTitle, routineTitle: c.routineTitle, outcome: "break", beforeKg: topKg(item.before), afterKg: topKg(item.after), before: item.before, after: item.after, e1rmKg: null, reason: item.reason, undone: false });
+        ex.sessions.push({ changeId: c.id, date: c.trainedAt ?? c.createdAt, workoutTitle: c.workoutTitle, routineTitle: c.routineTitle, outcome: "break", beforeKg: topKg(item.before), afterKg: topKg(item.after), before: item.before, after: item.after, e1rmKg: null, reason: item.reason, undone: false });
         ex.current = item.after;
         ex.currentKg = topKg(ex.current);
         continue;
@@ -164,7 +164,7 @@ export function summarize(changes: ChangeRecord[], units: Units = "kg"): Progres
       }
       const point: SessionPoint = {
         changeId: c.id,
-        date: c.createdAt,
+        date: c.trainedAt ?? c.createdAt,
         workoutTitle: c.workoutTitle,
         routineTitle: c.routineTitle,
         outcome,
@@ -187,7 +187,7 @@ export function summarize(changes: ChangeRecord[], units: Units = "kg"): Progres
       const applied = c.status === "applied" || c.status === "nochange";
       ex.current = applied ? item.after : item.before;
       ex.currentKg = topKg(ex.current);
-      if (item.stall) ex.lastStall = item.stall;
+      if (item.stall && c.status !== "undone") ex.lastStall = item.stall;
       else if (outcome === "hit") ex.lastStall = undefined;
     }
   }
