@@ -17,6 +17,7 @@ export default function Privacy() {
         <li>A history of NextSet&apos;s own changes, and a copy of each routine just before it was changed, so changes can be undone.</li>
         <li>The notes that are part of your routines, so NextSet can tell them apart from something new you type during a workout.</li>
         <li>When your last workout was, so NextSet knows if you&apos;ve had time off.</li>
+        <li>On your own device: a cookie that keeps you signed in, and one with your time zone, so dates are right.</li>
         <li>Basic exercise details (name, equipment, muscle group) to pick sensible weight increments.</li>
       </ul>
       <p>Workouts themselves are read when you save them and are not kept, apart from the sets shown in the change history. That includes the notes you type on an exercise and the workout&apos;s description: NextSet looks in them for words like “hurt” or “deload”, acts on the one it finds, and keeps only which one it was.</p>
