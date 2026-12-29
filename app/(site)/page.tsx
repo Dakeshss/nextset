@@ -6,6 +6,7 @@ import LandingNotice from "../components/LandingNotice";
 import Plate from "../components/Plate";
 import Replies from "../components/landing/Replies";
 import Sides, { type SideFrame } from "../components/landing/Sides";
+import StackDemo from "../components/landing/StackDemo";
 import Story from "../components/landing/Story";
 import TrySimulator from "../components/TrySimulator";
 import { demoPair } from "@/lib/demo";
@@ -17,7 +18,7 @@ import "./landing.css";
 const TAKES = [
   ["Which plates to load", "“Load 20 + 1.25 a side” is right there in the note, for every barbell lift that moves."],
   ["Warm-ups that keep up", "When your working weight changes, the warm-up sets move with it."],
-  ["Weights your gym has", "Type in a machine's pins and it goes from 52 to 59 kg, not to a 54.5 that doesn't exist. It learns odd dumbbells from your log."],
+  ["Odd dumbbells", "It learns the sizes your gym has from your log, so 22 kg goes to 24, not to a 23 that isn't on the rack."],
   ["Bad days", "A session far below your last one doesn't count against you."],
   ["Deloads", "Keep missing your target and it takes 10% off, then builds you back up."],
   ["Getting stuck", "No progress in three sessions? Choose to drop back, widen the rep range or keep going, and it's written into Hevy for you."],
@@ -42,7 +43,7 @@ export default function Home() {
         <Suspense fallback={null}>
           <LandingNotice />
         </Suspense>
-        <h1>Never work out what to lift next.</h1>
+        <h1>Never work out what to lift next</h1>
         <div className="hero-say">
           <p className="lead">Save a workout in Hevy. NextSet puts your next weights and reps straight into that routine, with a note saying why.</p>
           <div>
@@ -71,6 +72,16 @@ export default function Home() {
       </section>
 
       <section className="part">
+        <div className="wrap split flip">
+          <div>
+            <h2>Every machine is different, so show it yours</h2>
+            <p className="lead">Take a photo of the weight stack. NextSet reads the numbers, works out the ones behind the pin, and only picks weights that machine has. The photo never leaves your phone.</p>
+          </div>
+          <StackDemo />
+        </div>
+      </section>
+
+      <section className="part">
         <div className="wrap split">
           <div>
             <h2>Your weaker side sets the pace</h2>
@@ -83,7 +94,7 @@ export default function Home() {
       <section className="part">
         <div className="wrap split flip">
           <div>
-            <h2>Take the holiday. It&apos;ll be ready.</h2>
+            <h2>Take the holiday, it&apos;ll be ready</h2>
             <p className="lead">After two weeks away your weights drop before your first session back, then climb in bigger jumps, because you&apos;ve lifted them before.</p>
           </div>
           <Comeback />
@@ -228,7 +239,7 @@ export default function Home() {
       <section className="last">
         <div className="wrap">
           <div>
-            <h2>Fill the plate. Go up.</h2>
+            <h2>Fill the plate, go up</h2>
             <div className="cta-row">
               <ConnectButton />
               <Link className="btn big" href="/demo">

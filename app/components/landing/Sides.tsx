@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Plate from "../Plate";
+import PlateRoll from "../PlateRoll";
 
 export type SideFrame = { left: number[]; right: number[]; kg: number; earned?: number; leftFull: boolean; rightFull: boolean; next: number };
 
@@ -32,11 +32,11 @@ export default function Sides({ frames }: { frames: SideFrame[] }) {
     <div className="sides">
       <div className="lr-pair">
         <figure>
-          <Plate tone="left" fills={f.left.map((r) => r / 12)} value={f.kg} unit="kg" foot={label(f.left)} label={`Left arm: ${label(f.left)} at ${f.kg} kg`} />
+          <PlateRoll tone="left" fills={f.left.map((r) => r / 12)} value={f.kg} unit="kg" foot={label(f.left)} label={`Left arm: ${label(f.left)} at ${f.kg} kg`} />
           <figcaption>Left</figcaption>
         </figure>
         <figure>
-          <Plate tone="right" fills={f.right.map((r) => r / 12)} value={f.kg} unit="kg" foot={label(f.right)} label={`Right arm: ${label(f.right)} at ${f.kg} kg`} />
+          <PlateRoll tone="right" fills={f.right.map((r) => r / 12)} value={f.kg} unit="kg" foot={label(f.right)} label={`Right arm: ${label(f.right)} at ${f.kg} kg`} />
           <figcaption>Right</figcaption>
         </figure>
       </div>

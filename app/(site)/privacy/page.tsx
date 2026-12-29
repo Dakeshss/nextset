@@ -4,7 +4,7 @@ export default function Privacy() {
   return (
     <div className="narrow prose" style={{ padding: "36px 18px 40px" }}>
       <h1>Privacy</h1>
-      <p className="muted">Last updated 28 December 2026.</p>
+      <p className="muted">Last updated 29 December 2026.</p>
       <h2>What NextSet can access</h2>
       <p>
         When you connect, Hevy shows the permissions NextSet asks for: reading workouts and exercise history, reading and editing routines, and reading exercise details (name, equipment, muscle group). Hevy also shares your username and profile picture with every app.
@@ -20,10 +20,11 @@ export default function Privacy() {
         <li>Basic exercise details (name, equipment, muscle group) to pick sensible weight increments.</li>
       </ul>
       <p>Workouts themselves are read when you save them and are not kept, apart from the sets shown in the change history. That includes the notes you type on an exercise and the workout&apos;s description: NextSet looks in them for words like “hurt” or “deload”, acts on the one it finds, and keeps only which one it was.</p>
+      <p>If you photograph a weight stack, the photo is read on your own phone. It is never uploaded or saved, and only the weights you confirm are kept.</p>
       <h2>What is never done</h2>
       <ul>
         <li>Your data is never sold or shared with anyone.</li>
-        <li>Your data is never used to train AI models. NextSet uses fixed rules, not AI.</li>
+        <li>Your data is never used to train AI models. NextSet picks your weights with fixed rules, not AI. The one model it uses reads the numbers in a weight stack photo, and it runs on your phone.</li>
         <li>No ads and no third-party tracking.</li>
       </ul>
       <h2>Where it lives</h2>

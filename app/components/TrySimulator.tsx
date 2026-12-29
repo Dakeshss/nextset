@@ -8,8 +8,7 @@ import { ease, progress } from "@/lib/rules/engine";
 import { scaleWarmups } from "@/lib/warmups";
 import type { RoutineExercise, RoutineSet, RuleConfig, RuleState } from "@/lib/types";
 import HevyCard from "./HevyCard";
-import Plate from "./Plate";
-import { useRoll } from "./useRoll";
+import PlateRoll from "./PlateRoll";
 
 /**
  * The landing page's hero: set the reps you'd do, press Save, and see what
@@ -52,7 +51,6 @@ export default function TrySimulator() {
 
   const working = useMemo(() => routine.sets.filter(isWorking), [routine]);
   const weight = working[0]?.weight_kg ?? 0;
-  const shown = useRoll(weight);
   const fills = fillsFor(reps.map((r) => ({ reps: r })), routine.sets, preset.rule);
 
   const pick = (i: number) => {
@@ -128,7 +126,7 @@ export default function TrySimulator() {
         </button>
       </div>
       <div className={`sim-plate ${spin.n || pi ? "" : "first"}`}>
-        <Plate key={spin.n} fills={fills} value={Number(shown.toFixed(2))} unit="kg" foot={preset.foot} spin={spin.n ? spin.way : null} label={`${preset.name} at ${weight} kg. ${fills.filter((f) => f >= 1).length} of ${fills.length} sets at the target.`} />
+        <PlateRoll turn={spin.n} fills={fills} value={weight} unit="kg" foot={preset.foot} spin={spin.n ? spin.way : null} label={`${preset.name} at ${weight} kg. ${fills.filter((f) => f >= 1).length} of ${fills.length} sets at the target.`} />
       </div>
       <div className="sim-hevy">
         <p className="sim-goal">{last ? "Already in your Hevy routine" : "Your routine in Hevy"}</p>

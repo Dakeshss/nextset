@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import Plate from "../Plate";
 
 const STEPS = [
@@ -8,6 +8,11 @@ const STEPS = [
   { t: "NextSet does the thinking", d: "Each set fills its piece of the plate. When the whole rim is full, you've earned more weight." },
   { t: "It's waiting in Hevy", d: "The new weights are already in your routine, with a note saying why. A green dot beside its name means it's ready." },
 ];
+const Tick = () => (
+  <svg viewBox="0 0 16 16" width="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="m3.500 8.500 3 3 6-7" />
+  </svg>
+);
 const REPS = [12, 12, 12];
 const OTHER = [10, 9, 8];
 const NOTE = "NextSet: Did 12, 12, 12 at 60 kg (range 8-12). Top of the range on every set. Next: 62.5 kg, aim for 8-12 reps. Load 20 + 1.25 a side.";
@@ -77,7 +82,7 @@ export default function Story() {
     <section ref={ref} className={`story ${still ? "still" : ""}`} aria-label="How one workout goes">
       <div className="story-pin">
         <div className="wrap story-grid">
-          <ol className="story-steps">
+          <ol className="story-steps" style={{ "--p": p } as CSSProperties}>
             {STEPS.map((s, i) => (
               <li key={s.t} className={i === step ? "on" : ""}>
                 <h2>{s.t}</h2>
@@ -94,7 +99,9 @@ export default function Story() {
                   <span>{i + 1}</span>
                   <span>60 kg</span>
                   <span>{ticks[i] ? r : "8-12"}</span>
-                  <i>✓</i>
+                  <i>
+                    <Tick />
+                  </i>
                 </div>
               ))}
               <div className="phone-ex">Overhead Press (Barbell)</div>
@@ -103,7 +110,9 @@ export default function Story() {
                   <span>{i + 1}</span>
                   <span>40 kg</span>
                   <span>{p > 0.2 ? r : "8-12"}</span>
-                  <i>✓</i>
+                  <i>
+                    <Tick />
+                  </i>
                 </div>
               ))}
               <div className={`phone-finish ${p > 0.23 ? "on" : ""}`}>{p > 0.23 ? "Workout saved" : "Finish"}</div>

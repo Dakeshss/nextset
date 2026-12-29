@@ -33,7 +33,7 @@ Most progression tools tell you what to lift. You still have to put it into Hevy
 
 **4. It runs *your* program.** Double progression, linear, RPE, top set + back-offs, GZCLP or hold, chosen per exercise. Keep your PPL, GZCLP or coach's plan. [Every rule, session by session](docs/rules.md)
 
-**5. It only asks for weights your gym has.** Enter a machine's pins and it moves from 52 to 59 kg, not to a 54.5 kg that doesn't exist. It also learns from the weights you log, and warm-ups scale with your working sets.
+**5. It only asks for weights your gym has.** Photograph a machine's weight stack and NextSet reads the numbers, works out the ones hidden behind the pin, and moves you from 52 to 59 kg, not to a 54.5 kg that doesn't exist. The photo is read on your phone and never uploaded. It also learns from the weights you log, and warm-ups scale with your working sets. [Tests](tests/stack.test.ts)
 
 **6. It knows life happens.** After two weeks away, your weights drop a little before your first session back, then climb in bigger steps to where you were. One session far below your last counts as an off day, not a miss. Repeated misses trigger a deload, and a lift that's really stuck gets [three ways out](docs/rules.md#when-a-lift-is-stuck).
 
@@ -48,6 +48,10 @@ Most progression tools tell you what to lift. You still have to put it into Hevy
 | One workout, start to finish | Answering from Hevy |
 | --- | --- |
 | ![Landing page story: the new weight and note waiting in the Hevy routine](docs/screenshots/1-story.png) | ![Typing too heavy on an exercise and NextSet lowering the weight](docs/screenshots/3-replies.png) |
+
+**Every machine is different, so show it yours**
+
+![A weight stack with its labels read, and the four hidden behind the cord filled in](docs/screenshots/5-stack.png)
 
 <sub>Screenshots use example data.</sub>
 
@@ -82,8 +86,8 @@ If a webhook doesn't arrive, opening NextSet or the hourly check picks the worko
 
 ## Engineering
 
-- **184 unit tests**: every rule in kg and lb, replies typed in Hevy, crashes before and after the Hevy write, duplicate webhooks, token refresh races, undo, redo, and left/right pairs.
-- **105 browser checks** in six scripts ([`scripts/`](scripts)) that run the whole flow against a mock Hevy: connecting, workouts, replies, stuck lifts, comebacks, approvals, undo, export, the demo and the landing page.
+- **196 unit tests**: every rule in kg and lb, replies typed in Hevy, crashes before and after the Hevy write, duplicate webhooks, token refresh races, undo, redo, left/right pairs and reading weight stacks.
+- **108 browser checks** in six scripts ([`scripts/`](scripts)) that run the whole flow against a mock Hevy: connecting, workouts, replies, stuck lifts, comebacks, approvals, undo, export, reading a weight stack photo, the demo and the landing page.
 - **Accessible:** no WCAG A or AA problems found by axe on any page, and the animations switch off with your phone's reduced-motion setting.
 - **Fast pages:** 300 saved workouts load in 2 storage requests instead of 601 ([`bench/latency.ts`](bench/latency.ts), simulated latency).
 - **Secure:** tokens encrypted with AES-256-GCM, signed webhooks, sessions that expire and can be revoked on every device.
@@ -127,4 +131,9 @@ NextSet stores your Hevy user ID, username and profile picture link, encrypted t
 
 ## Licence
 
-MIT. NextSet is an independent project built on the Hevy API and is not made or endorsed by Hevy.
+MIT, apart from the parts below, which keep their own licences:
+
+- Reading weight stacks: [PP-OCRv6](https://github.com/PaddlePaddle/PaddleOCR) text models (Apache 2.0, cut down to digits and Latin letters) run by [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT).
+- The rolling weight on the big plates: [React Bits](https://github.com/DavidHDev/react-bits) Counter ([MIT + Commons Clause](app/components/react-bits/LICENSE.md)).
+
+ NextSet is an independent project built on the Hevy API and is not made or endorsed by Hevy.

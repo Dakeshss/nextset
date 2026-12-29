@@ -97,7 +97,7 @@ export default function StackPhoto({ name, units, defaultValue, label, onPick }:
     <div className="stack-photo">
       <label htmlFor={id}>{label}</label>
       <div className="stack-row">
-        <input id={id} name={name} inputMode="text" autoComplete="off" placeholder="e.g. 45, 52, 59 ... 100" value={text} onChange={(e) => setText(e.target.value)} onBlur={() => setText(expandWeights)} />
+        <input id={id} name={name} type="text" autoComplete="off" placeholder="e.g. 45, 52, 59 ... 100" value={text} onChange={(e) => setText(e.target.value)} onBlur={() => setText(expandWeights)} />
         <button type="button" className="btn small" disabled={state.at === "reading"} onClick={() => (wake(), file.current?.click())}>
           {state.at === "reading" ? "Reading…" : "Photograph the stack"}
         </button>

@@ -16,7 +16,7 @@ const og = `<style>${css}
 h1{font-size:92px;font-stretch:122%;font-weight:780;letter-spacing:-.045em;line-height:.98;margin-top:62px;width:700px}
 p{position:absolute;left:70px;bottom:60px;font-size:32px;color:#a0a8a3;font-weight:500}
 .p{position:absolute;right:-70px;top:35px;width:560px}
-</style><div class="o"><div class="l"><svg viewBox="0 0 64 64" width="56">${mark()}</svg>NextSet</div><h1>Never work out what to lift next.</h1><p>Your next weights, already in Hevy.</p>
+</style><div class="o"><div class="l"><svg viewBox="0 0 64 64" width="56">${mark()}</svg>NextSet</div><h1>Never work out what to lift next</h1><p>Your next weights, already in Hevy.</p>
 <svg class="p" viewBox="0 0 200 200"><circle cx="100" cy="100" r="80" fill="#1f8f50"/><circle cx="100" cy="100" r="76" fill="none" stroke="#000" stroke-opacity=".2" stroke-width="1.6"/><circle cx="100" cy="100" r="50" fill="none" stroke="#000" stroke-opacity=".2" stroke-width="1.6"/>
 <path id="t" d="${arc(57.5, -88, 88)}" fill="none"/><path id="b" d="M${pt(68.5, 262)} A68.5 68.5 0 0 0 ${pt(68.5, 98)}" fill="none"/>
 <g fill="#fff" fill-opacity=".92" font-family="A" font-weight="720" style="font-stretch:125%"><text font-size="15" letter-spacing=".9"><textPath href="#t" startOffset="50%" text-anchor="middle">NextSet</textPath></text><text font-size="11.5" font-weight="600"><textPath href="#b" startOffset="50%" text-anchor="middle">8 to 12 reps</textPath></text></g>

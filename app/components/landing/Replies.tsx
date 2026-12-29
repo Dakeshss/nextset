@@ -6,8 +6,7 @@ import { readReply, type Reply } from "@/lib/replies";
 import { progress } from "@/lib/rules/engine";
 import type { RoutineExercise, RuleConfig } from "@/lib/types";
 import HevyCard from "../HevyCard";
-import Plate from "../Plate";
-import { useRoll } from "../useRoll";
+import PlateRoll from "../PlateRoll";
 
 const RULE: RuleConfig = { kind: "double", increment: 2.5, roundStep: 2.5, repMin: 8, repMax: 12 };
 const ROUTINE: RoutineExercise = { exercise_template_id: "bench", sets: [1, 2, 3].map(() => ({ type: "normal", weight_kg: 60, reps: null, rep_range: { start: 8, end: 12 } })) };
@@ -29,7 +28,6 @@ export default function Replies() {
   const reply: Reply | null = readReply(say);
   const r = progress(ROUTINE, { exercise_template_id: "bench", sets: reps.map((x) => ({ type: "normal", weight_kg: 60, reps: x })) }, RULE, { fails: 1, lastKg: 60, lastReps: 26, lastSets: 3 }, "kg", reply);
   const kg = r.sets[0].weight_kg ?? 60;
-  const shown = useRoll(kg);
   const choose = (k: number) => {
     setI(k);
     setOwn("");
@@ -54,7 +52,7 @@ export default function Replies() {
         </p>
       </div>
       <div className="talk-plate">
-        <Plate key={`${n}:${kg}`} fills={fillsFor(reps.map((x) => ({ reps: x })), ROUTINE.sets, RULE)} value={Number(shown.toFixed(2))} unit="kg" foot={reps.join(", ") + " reps"} spin={kg > 60 ? "up" : kg < 60 ? "down" : "hold"} label={`Next time: ${kg} kg`} />
+        <PlateRoll turn={`${n}:${kg}`} fills={fillsFor(reps.map((x) => ({ reps: x })), ROUTINE.sets, RULE)} value={kg} unit="kg" foot={reps.join(", ") + " reps"} spin={kg > 60 ? "up" : kg < 60 ? "down" : "hold"} label={`Next time: ${kg} kg`} />
       </div>
       <HevyCard name="Bench Press (Barbell)" sets={r.sets} before={ROUTINE.sets} typed={say} note={`NextSet: ${r.reason}`} />
     </div>
