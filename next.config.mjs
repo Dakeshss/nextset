@@ -14,7 +14,11 @@ const nextConfig = {
   poweredByHeader: false,
   images: { unoptimized: true },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // The photo reader's engine and models: 5 MB, fetched once and then kept by the phone.
+      { source: "/stack/:file*", headers: [{ key: "Cache-Control", value: "public, max-age=2592000" }] },
+    ];
   },
 };
 export default nextConfig;

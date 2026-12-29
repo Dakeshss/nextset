@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { saveRoutineRules } from "@/app/actions";
+import StackPhoto from "@/app/components/StackPhoto";
 import Submit from "@/app/components/Submit";
 import { previewRoutine, refreshRoutines } from "@/lib/process";
 import { summarizeSets } from "@/lib/format";
@@ -163,8 +164,7 @@ export default async function RoutineRulesPage({ params, searchParams }: { param
             </div>
             {er.rule.kind !== "hold" && (
               <div className="fields-one" style={{ marginTop: 12 }}>
-                <label htmlFor={`${k}__stack`}>Weights this machine can load ({u}, optional)</label>
-                <input id={`${k}__stack`} name={`${k}__stack`} inputMode="decimal" placeholder="e.g. 45, 52, 59, 66" defaultValue={(er.stack ?? []).map((kg) => Number(toUnit(kg, user.units).toFixed(2))).join(", ")} />
+                <StackPhoto name={`${k}__stack`} units={user.units} label={`Weights this machine has (${u}, optional)`} defaultValue={(er.stack ?? []).map((kg) => Number(toUnit(kg, user.units).toFixed(2))).join(", ")} />
                 {er.seenKg?.length ? (
                   <div className="muted small" style={{ marginTop: 4 }}>
                     Learned from your log: {er.seenKg.slice(-8).map((kg) => Number(toUnit(kg, user.units).toFixed(2))).join(", ")} {u}
