@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { progress } from "../lib/rules/engine";
+import { ease, progress } from "../lib/rules/engine";
+import { breakLength, breakPct } from "../lib/rules/comeback";
 import { guessRule } from "../lib/rules/guess";
 import { isStalled, e1rm } from "../lib/rules/stall";
 import type { RoutineExercise, RuleConfig, WorkoutExercise } from "../lib/types";
@@ -211,6 +212,14 @@ describe("stall detection", () => {
     expect(isStalled([entry("a", 1, 100, 5)]).stalled).toBe(false);
     expect(e1rm(100, 1)).toBe(100);
   });
+  it("filling up the later sets isn't being stuck", () => {
+    const day = (id: string, d: number, kg: number, reps: number[]) => reps.map((r) => entry(id, d, kg, r));
+    expect(isStalled([...day("a", 1, 60, [12, 9, 8]), ...day("b", 2, 60, [12, 10, 8]), ...day("c", 3, 60, [12, 11, 9]), ...day("d", 4, 60, [12, 12, 10])]).stalled).toBe(false);
+    expect(isStalled([...day("a", 1, 60, [12, 9, 8]), ...day("b", 2, 60, [12, 9, 8]), ...day("c", 3, 60, [11, 9, 8]), ...day("d", 4, 60, [12, 9, 7])]).stalled).toBe(true);
+  });
+  it("the first sessions at a new weight aren't being stuck", () => {
+    expect(isStalled([entry("a", 1, 60, 12), entry("b", 2, 60, 12), entry("c", 3, 62.5, 8), entry("d", 4, 62.5, 8), entry("e", 5, 62.5, 9)]).stalled).toBe(false);
+  });
 });
 
 describe("doubleRangeFor", () => {
@@ -311,5 +320,73 @@ describe("double progression deload", () => {
       expect(s.rep_range).toEqual({ start: 8, end: 12 });
       expect(s.reps).toBe(8);
     }
+  });
+});
+
+describe("reps gained since last time", () => {
+  const rule = { kind: "double" as const, increment: 2.5, roundStep: 2.5, repMin: 8, repMax: 12 };
+  const ex = { exercise_template_id: "X", sets: [1, 2, 3].map(() => ({ type: "normal", weight_kg: 60, reps: null, rep_range: { start: 8, end: 12 } })) };
+  const did = (reps: number[], kg = 60) => ({ exercise_template_id: "X", sets: reps.map((r) => ({ type: "normal", weight_kg: kg, reps: r })) });
+  const after = (first: ReturnType<typeof did>, second: ReturnType<typeof did>) => progress(ex, second, rule, progress(ex, first, rule, {}, "kg").state, "kg").reason;
+
+  it("says how many more reps, on holds and misses", () => {
+    expect(after(did([10, 9, 9]), did([10, 10, 11]))).toMatch(/^Did 10, 10, 11 at 60 kg \(range 8-12\)\. \+3 reps on last time\. Keep 60 kg/);
+    expect(after(did([10, 9, 9]), did([10, 10, 9]))).toMatch(/\+1 rep on last time/);
+    expect(after(did([9, 7, 6]), did([9, 8, 7]))).toMatch(/\+2 reps on last time\. Below 8 reps/);
+  });
+  it("stays quiet when it isn't a fair comparison", () => {
+    expect(progress(ex, did([10, 10, 10]), rule, {}, "kg").reason).not.toMatch(/last time\./);
+    expect(after(did([10, 9, 9]), did([10, 9, 9]))).not.toMatch(/on last time/); // same
+    expect(after(did([10, 10, 10]), did([10, 9, 9]))).not.toMatch(/on last time/); // fewer
+    expect(after(did([10, 9]), did([10, 9, 9]))).not.toMatch(/on last time/); // an extra set, not better reps
+    expect(after(did([10, 9, 9], 57.5), did([10, 10, 10], 60))).not.toMatch(/on last time/); // other weight
+  });
+});
+
+describe("ease: weights after time off", () => {
+  const linear = { kind: "linear" as const, increment: 5, roundStep: 2.5, targetReps: 5 };
+  const at = (kg: number, n = 3) => ({ exercise_template_id: "X", sets: Array.from({ length: n }, () => ({ type: "normal", weight_kg: kg, reps: 5 })) });
+
+  it("never raises a weight, and skips ones too light to lower", () => {
+    for (let kg = 1; kg <= 200; kg += 0.5) {
+      for (const f of [0.95, 0.9, 0.8, 0.7]) {
+        const r = ease(at(kg), linear, {}, "kg", f, "");
+        for (const s of r.sets) expect(s.weight_kg!).toBeLessThanOrEqual(kg);
+        expect(r.changed).toBe(r.sets[0].weight_kg! < kg);
+      }
+    }
+  });
+  it("uses the machine's pins, and keeps back-offs under the top set", () => {
+    expect(ease(at(59), { ...linear, stackKg: [45, 52, 59, 66] }, {}, "kg", 0.9, "").sets[0].weight_kg).toBe(52);
+    const top = { exercise_template_id: "X", sets: [{ type: "normal", weight_kg: 100, reps: 5 }, { type: "normal", weight_kg: 90, reps: 5 }] };
+    expect(ease(top, { kind: "topset", increment: 2.5, roundStep: 2.5 }, {}, "kg", 0.9, "").sets.map((s) => s.weight_kg)).toEqual([90, 80]);
+  });
+  it("leaves holds and bodyweight alone", () => {
+    expect(ease(at(50), { ...linear, kind: "hold" }, {}, "kg", 0.8, "").changed).toBe(false);
+    expect(ease({ exercise_template_id: "X", sets: [{ type: "normal", weight_kg: null, reps: 10 }] }, linear, {}, "kg", 0.8, "").changed).toBe(false);
+  });
+  it("a miss on the way back ends the bigger steps", () => {
+    const eased = ease(at(100), linear, {}, "kg", 0.8, "");
+    const miss = progress({ exercise_template_id: "X", sets: eased.sets }, { exercise_template_id: "X", sets: [5, 5, 3].map((reps) => ({ type: "normal", weight_kg: 80, reps })) }, linear, eased.state, "kg");
+    expect(miss.state.comebackKg).toBeUndefined();
+    const next = progress({ exercise_template_id: "X", sets: eased.sets }, at(80), linear, miss.state, "kg");
+    expect(next.sets[0].weight_kg).toBe(85);
+  });
+  it("only promises bigger steps when there's more than one to take", () => {
+    expect(ease(at(40), { ...linear, increment: 2.5 }, {}, "kg", 0.95, "").reason).toMatch(/back on 40 kg\./);
+    expect(ease(at(100), linear, {}, "kg", 0.8, "").reason).toMatch(/climbs back towards 100 kg in bigger steps/);
+  });
+  it("works in pounds", () => {
+    const lb = (n: number) => n * 0.45359237;
+    const r = ease(at(lb(225)), { kind: "linear", increment: 5, roundStep: 5, targetReps: 5 }, {}, "lb", 0.9, "4 weeks since your last workout.");
+    expect(r.reason).toMatch(/Starting back at 205 lb instead of 225 lb|Starting back at 200 lb instead of 225 lb/);
+  });
+});
+
+describe("break lengths", () => {
+  it("steps up with time away", () => {
+    expect([0, 13, 14, 27, 28, 55, 56, 111, 112, 400].map(breakPct)).toEqual([null, null, 0.05, 0.05, 0.1, 0.1, 0.2, 0.2, 0.3, 0.3]);
+    expect(breakLength(16)).toBe("16 days");
+    expect(breakLength(30)).toBe("4 weeks");
   });
 });

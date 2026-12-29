@@ -56,6 +56,7 @@ export interface WorkoutExercise {
   index?: number;
   title?: string;
   notes?: string | null;
+  pinned_notes?: Array<{ id?: string; content: string }>;
   exercise_template_id: string;
   superset_id?: number | null;
   sets: WorkoutSet[];
@@ -64,9 +65,11 @@ export interface WorkoutExercise {
 export interface Workout {
   id: string;
   title?: string;
+  description?: string | null;
   routine_id?: string | null;
   start_time?: string;
   end_time?: string;
+  created_at?: string;
   exercises: WorkoutExercise[];
 }
 
@@ -129,6 +132,12 @@ export interface RuleState {
   /** Last normal session: working weight and total reps, to spot an off day. */
   lastKg?: number;
   lastReps?: number;
+  /** Working sets last session, when they were all at one weight (so reps can be compared like for like). */
+  lastSets?: number;
+  /** After time off: the weight from before the break, which NextSet is building back to. */
+  comebackKg?: number;
+  /** The lifter's own notes that were already on this exercise, so only new ones are read as replies. */
+  notesSeen?: string[];
 }
 
 export interface ProgressResult {

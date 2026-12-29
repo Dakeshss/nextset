@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { HevyClient } from "@/lib/hevy";
-import { approveChange, buildRoutineRules, redoChange, refreshRoutines, rejectChange, setRoutineStatus, syncUser, undoChange } from "@/lib/process";
+import { answerStuck, approveChange, buildRoutineRules, redoChange, refreshRoutines, rejectChange, setRoutineStatus, syncUser, undoChange } from "@/lib/process";
 import { convertRuleUnits, doubleRangeFor, sanitizeRule } from "@/lib/rules/guess";
 import { clearSession, requireUser } from "@/lib/session";
 import { deleteUserData, getRules, patchUser, updateRules, type RoutineRules } from "@/lib/store";
@@ -45,7 +45,8 @@ export async function saveSetup(form: FormData) {
   await updateRules(user.userId, (rec) => {
     for (const rr of built) rec.routines[rr.routineId] = rr;
   });
-  await patchUser(user.userId, { units, askFirst, setupDone: true });
+  // A 20 kg bar isn't a 20 lb one: go back to the standard bar when the unit changes.
+  await patchUser(user.userId, { units, askFirst, setupDone: true, ...(unitsChanged ? { bar: undefined } : {}) });
   await setRoutineStatus(user.userId, { on: built.filter((r) => r.enabled).map((r) => r.routineId), off: built.filter((r) => !r.enabled).map((r) => r.routineId) }, client);
   revalidatePath("/dashboard");
   redirect("/dashboard?welcome=1");
@@ -117,7 +118,7 @@ export async function useDoubleProgression(form: FormData) {
     }
   });
   revalidatePath("/dashboard");
-  redirect(only ? `/routines/${only}?saved=1` : `/dashboard?switched=${n}`);
+  redirect(only ? `/routines/${only}?saved=1` : `/settings?switched=${n}`);
 }
 
 export async function toggleRoutine(form: FormData) {
@@ -128,12 +129,33 @@ export async function toggleRoutine(form: FormData) {
   });
   const on = rec.routines[id]?.enabled;
   await setRoutineStatus(user.userId, on ? { on: [id], off: [] } : { on: [], off: [id] });
-  revalidatePath("/dashboard");
+  revalidatePath("/settings");
 }
 
 export async function saveSettings(form: FormData) {
   const user = await requireUser();
-  await patchUser(user.userId, { askFirst: form.get("askFirst") === "on" });
+  const bar = Number(form.get("bar"));
+  await patchUser(user.userId, {
+    askFirst: form.get("askFirst") === "on",
+    comeback: form.get("comeback") === "on",
+    plates: form.get("plates") === "on",
+    ...([20, 15, 10, 45, 35, 33].includes(bar) ? { bar } : {}),
+  });
+  revalidatePath("/settings");
+  redirect("/settings?saved=1");
+}
+
+/** What to do about a lift that has stopped improving. */
+export async function answerStuckLift(form: FormData) {
+  const user = await requireUser();
+  const choice = String(form.get("choice"));
+  if (choice !== "drop" && choice !== "range" && choice !== "keep") return;
+  try {
+    await answerStuck(user.userId, String(form.get("routineId")), String(form.get("key")), choice);
+  } catch (e) {
+    console.error("stuck lift", e);
+    redirect(`/dashboard?error=${/too light/.test((e as Error).message) ? "light" : "action"}`);
+  }
   revalidatePath("/dashboard");
 }
 
@@ -206,7 +228,7 @@ export async function signOutEverywhere() {
 
 export async function deleteEverything(form: FormData) {
   const user = await requireUser();
-  if (form.get("confirm") !== "on") redirect("/dashboard?error=confirm");
+  if (form.get("confirm") !== "on") redirect("/settings?error=confirm");
   // Take NextSet's status line off the routines before forgetting them.
   const ids = Object.keys((await getRules(user.userId)).routines);
   await setRoutineStatus(user.userId, { on: [], off: ids }).catch(() => {});

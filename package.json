@@ -5,15 +5,17 @@
   "description": "Automatic progressive overload for your own Hevy routines.",
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "node scripts/copy-reader.mjs && next build",
     "start": "next start",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "license": "MIT",
   "dependencies": {
+    "@fontsource-variable/archivo": "^6.0.1",
     "@netlify/blobs": "^11.1.15",
     "next": "^15.5.31",
+    "onnxruntime-web": "^1.31.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

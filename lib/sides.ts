@@ -54,6 +54,7 @@ export function evenOutSides(items: ChangeItem[], keepEven: (item: ChangeItem) =
       const did = me.reason.replace(/\s*Next:.*$/s, "").trim();
       me.reason = `${did} Earned ${fmt(after, units)}, but staying at ${fmt(cap, units)} until your ${SIDE_LABEL[other.side!].toLowerCase()} side gets there too.`;
       me.heldForSide = true;
+      me.earnedKg = after;
     }
   }
   return items;

@@ -1,12 +1,15 @@
 import { randomId } from "./crypto";
 import { HevyClient } from "./hevy";
 import { applyEdits, BADGE, noteList, occurrenceOf, pairExercises, plainTitle, toPutBody, withBadge, type ExerciseEdit } from "./routine";
-import { progress } from "./rules/engine";
+import { breakLength, breakPct, daysBetween } from "./rules/comeback";
+import { ease, progress } from "./rules/engine";
+import { loadText, usesStandardBar } from "./loading";
+import { ourNotes, replyFor, standingNotes } from "./replies";
 import { guessRule } from "./rules/guess";
 import { isStalled } from "./rules/stall";
 import { autoSides, evenOutSides, resolveSide, SIDE_LABEL } from "./sides";
 import { scaleWarmups } from "./warmups";
-import { getChange, getKV, getRules, getUser, getVersion, keys, listChanges, patchUser, saveChange, saveVersion, updateRules, type ChangeItem, type ChangeRecord, type ExerciseRule, type RoutineRules, type UserRecord } from "./store";
+import { getChange, getKV, getRules, getUser, getVersion, HISTORY_CAP, keys, listChanges, patchUser, saveChange, saveVersion, updateRules, type ChangeItem, type ChangeRecord, type ExerciseRule, type RoutineRules, type UserRecord } from "./store";
 import type { RoutineSet, Routine, Workout } from "./types";
 import { fmt } from "./units";
 
@@ -35,11 +38,12 @@ export async function buildRoutineRules(client: HevyClient, routine: Routine, ex
     const prev = prevKey ? existing!.exercises[prevKey] : undefined;
     if (prev && prevKey) {
       used.add(prevKey);
-      exercises[k] = { ...prev, index, title: ex.title ?? prev.title };
+      const equipment = prev.equipment ?? (await client.getTemplate(ex.exercise_template_id).catch(() => undefined))?.equipment;
+      exercises[k] = { ...prev, index, title: ex.title ?? prev.title, ...(equipment ? { equipment } : {}) };
       continue;
     }
     const template = await client.getTemplate(ex.exercise_template_id);
-    exercises[k] = { title: ex.title ?? template?.title ?? "Exercise", templateId: ex.exercise_template_id, index, rule: guessRule(ex, template, units), state: {} };
+    exercises[k] = { title: ex.title ?? template?.title ?? "Exercise", templateId: ex.exercise_template_id, index, rule: guessRule(ex, template, units), state: {}, ...(template?.equipment ? { equipment: template.equipment } : {}) };
   }
   return { routineId: routine.id, title: plainTitle(routine.title), enabled: existing?.enabled ?? true, exercises, ...(existing?.warmupsFollow !== undefined ? { warmupsFollow: existing.warmupsFollow } : {}) };
 }
@@ -81,16 +85,15 @@ export async function processWorkout(userId: string, workoutId: string, client =
     const routine = await client.getRoutine(routineId);
     const filled = await buildRoutineRules(client, routine, managed, user.units);
 
-    const items = await computeItems(client, routine, workout, filled, user.units, true);
+    const items = await computeItems(client, routine, workout, filled, user, true);
 
     const changedItems = items.filter((i) => i.changed);
-    const noteFor = (i: ChangeItem) => (i.side && !i.heldForSide ? `(${SIDE_LABEL[i.side].toLowerCase()}) ${i.reason}` : i.reason);
-    const edits: ExerciseEdit[] = changedItems.map((i) => ({ index: i.index, exercise_template_id: i.templateId, sets: i.after, occurrence: occurrenceOf(routine.exercises, i.index), note: noteFor(i) }));
+    const edits = changedItems.map((i) => editFor(routine, i));
     // Every exercise you logged gets a note, changed or not, so you can see NextSet read the session
     // ("Below 8 reps. Holding 53 kg"). Holds, bodyweight sets and skipped exercises keep their old note.
     const noteEdits: ExerciseEdit[] = items
       .filter((i) => !i.changed && i.ruleKind !== "hold" && (i.done ?? []).some((d) => (d.weight_kg ?? 0) > 0))
-      .map((i) => ({ index: i.index, exercise_template_id: i.templateId, sets: i.before, occurrence: occurrenceOf(routine.exercises, i.index), note: noteFor(i) }));
+      .map((i) => ({ ...editFor(routine, i), sets: i.before }));
     const change: ChangeRecord = {
       id: newChangeId(),
       userId,
@@ -109,6 +112,7 @@ export async function processWorkout(userId: string, workoutId: string, client =
       await saveChange(change);
       saved = true;
       await saveRuleState(userId, routineId, filled, routine.title, items);
+      await dropWaitingComeback(userId, routineId);
       // Notes for the unchanged exercises go in now; weight changes wait for approval.
       await putNotesAndBadge(client, routine, noteEdits, ask ? BADGE.waiting : BADGE.on);
       return finish({ status: change.status, changeId: change.id });
@@ -119,6 +123,7 @@ export async function processWorkout(userId: string, workoutId: string, client =
     await saveChange(change);
     saved = true;
     await rememberFilled(userId, routineId, filled);
+    await dropWaitingComeback(userId, routineId);
     await resumeApplying(userId, change.id, client, routine);
     return finish({ status: "applied", changeId: change.id });
   } catch (e) {
@@ -129,24 +134,56 @@ export async function processWorkout(userId: string, workoutId: string, client =
   }
 }
 
+/** Which plates to load for each new barbell weight, unless they've turned it off. */
+function addLoads(items: ChangeItem[], filled: RoutineRules, user: UserRecord) {
+  if (user.plates === false) return;
+  for (const it of items) {
+    if (!it.changed || !usesStandardBar(filled.exercises[exerciseKey(it.index, it.templateId)]?.equipment, it.title)) continue;
+    const top = Math.max(0, ...it.after.filter((s) => !s.type || s.type === "normal" || s.type === "failure").map((s) => s.weight_kg ?? 0));
+    const load = top > 0 ? loadText(top, user.units, user.bar) : null;
+    if (load) it.load = load;
+  }
+}
+
+/** The write that puts one exercise's new sets and note into Hevy. */
+function editFor(routine: Routine, i: ChangeItem): ExerciseEdit {
+  const note = (i.side && !i.heldForSide ? `(${SIDE_LABEL[i.side].toLowerCase()}) ${i.reason}` : i.reason) + (i.load ? ` Load ${i.load}.` : "") + (i.stall ? " No new best in 3 sessions: type “deload” here to drop back and build up, or pick another way in NextSet." : "");
+  return { index: i.index, exercise_template_id: i.templateId, sets: i.after, occurrence: occurrenceOf(routine.exercises, i.index), note };
+}
+
+/** They've trained this routine again, so lighter weights still waiting for a yes are out of date. */
+async function dropWaitingComeback(userId: string, routineId: string) {
+  for (const c of await listChanges(userId, 60)) {
+    if (c.kind !== "comeback" || c.status !== "pending" || c.routineId !== routineId) continue;
+    const full = await getChange(userId, c.id);
+    if (full) await saveChange({ ...full, status: "rejected", error: "superseded" });
+  }
+}
+
 /**
  * What one workout means for each exercise of its routine: the whole
  * calculation (rules, left/right pairs, warm-ups, the jump guard, stall flags),
  * with no writes. Used by processing and by the preview.
  */
-async function computeItems(client: HevyClient, routine: Routine, workout: Workout, filled: RoutineRules, units: "kg" | "lb", withStalls: boolean): Promise<ChangeItem[]> {
+async function computeItems(client: HevyClient, routine: Routine, workout: Workout, filled: RoutineRules, user: UserRecord, withStalls: boolean): Promise<ChangeItem[]> {
+  const { units } = user;
   const items: ChangeItem[] = [];
   const auto = autoSides(routine.exercises);
   const stallChecks: Array<{ item: ChangeItem; templateId: string }> = [];
   for (const { index, routineEx, done } of pairExercises(routine, workout)) {
     const er = filled.exercises[exerciseKey(index, routineEx.exercise_template_id)];
     if (!er) continue;
-    const r = progress(routineEx, done, { ...er.rule, stackKg: er.stack, seenKg: er.seenKg }, er.state, units);
+    // Anything new they typed on this exercise in Hevy ("too heavy", "hurt") is an answer to NextSet.
+    const standing = standingNotes(routineEx);
+    const reply = er.rule.kind === "hold" ? null : replyFor(done, er.state.notesSeen ?? standing, workout, ourNotes(routineEx));
+    const r = progress(routineEx, done, { ...er.rule, stackKg: er.stack, seenKg: er.seenKg }, er.state, units, reply);
+    if (standing.length || er.state.notesSeen) r.state = { ...r.state, notesSeen: standing };
     const side = resolveSide(er, auto);
-    const item: ChangeItem = { side, index, templateId: er.templateId, title: er.title, ruleKind: er.rule.kind, changed: r.changed, before: routineEx.sets, after: r.sets, reason: r.reason, prevState: er.state, nextState: r.state, done: done.sets.filter((x) => !x.type || x.type === "normal" || x.type === "failure").filter((x) => x.reps != null).map((x) => ({ weight_kg: x.weight_kg ?? null, reps: x.reps ?? null, rpe: x.rpe ?? null })) };
+    const item: ChangeItem = { side, index, templateId: er.templateId, title: er.title, ruleKind: er.rule.kind, changed: r.changed, before: routineEx.sets, after: r.sets, reason: r.reason, prevState: er.state, nextState: r.state, ...(reply ? { reply } : {}), done: done.sets.filter((x) => !x.type || x.type === "normal" || x.type === "failure").filter((x) => x.reps != null).map((x) => ({ weight_kg: x.weight_kg ?? null, reps: x.reps ?? null, rpe: x.rpe ?? null })) };
     guardJump(item, units);
     const raised = item.changed && (item.after.find((s) => s.type !== "warmup")?.weight_kg ?? 0) > (routineEx.sets.find((s) => s.type !== "warmup")?.weight_kg ?? 0);
-    if (er.rule.kind !== "hold" && !raised && withStalls && stallChecks.length < 4 && !stallChecks.some((x) => x.templateId === er.templateId)) stallChecks.push({ item, templateId: er.templateId });
+    const answered = er.stallSeenAt != null && Date.now() - Date.parse(er.stallSeenAt) < 14 * 864e5;
+    if (er.rule.kind !== "hold" && !raised && !answered && withStalls && stallChecks.length < 4 && !stallChecks.some((x) => x.templateId === er.templateId)) stallChecks.push({ item, templateId: er.templateId });
     items.push(item);
   }
   // Stall checks are independent Hevy calls: run them together.
@@ -154,7 +191,7 @@ async function computeItems(client: HevyClient, routine: Routine, workout: Worko
     stallChecks.map(async ({ item, templateId }) => {
     try {
       const st = isStalled(await client.exerciseHistory(templateId));
-      if (st.stalled && st.best) for (const it of items) if (it.templateId === templateId) it.stall = `No new best in 3 sessions (best estimated 1RM ${fmt(st.best, units)}). Consider a deload week or swapping the variation.`;
+      if (st.stalled && st.best) for (const it of items) if (it.templateId === templateId) it.stall = `No new best in 3 sessions (best estimated 1RM ${fmt(st.best, units)}).`;
     } catch {
       /* history is optional */
     }
@@ -169,6 +206,7 @@ async function computeItems(client: HevyClient, routine: Routine, workout: Worko
     it.after = scaleWarmups(it.before, it.after, step, units);
     }
   }
+  addLoads(items, filled, user);
 
   return items;
 }
@@ -194,7 +232,7 @@ export async function previewRoutine(userId: string, routineId: string, client =
   const filled = await buildRoutineRules(client, routine, managed, user.units);
   // Undone: show what Redo would do, from the state before this workout was first counted.
   if (runs.length) rewindState(filled, runs[runs.length - 1]);
-  return { workout, items: await computeItems(client, routine, workout, filled, user.units, false), written: null };
+  return { workout, items: await computeItems(client, routine, workout, filled, user, false), written: null };
 }
 
 /** Put each exercise's rule state (miss counts, GZCLP stage) back to before a change was made. */
@@ -253,6 +291,7 @@ async function saveRuleState(userId: string, routineId: string, filled: RoutineR
       const er = rr.exercises[k];
       if (!er) continue;
       er.state = it.nextState;
+      er.equipment ??= filled.exercises[k]?.equipment;
       // Learn which weights this lifter can load on this exercise.
       const logged = (it.done ?? []).map((d) => d.weight_kg ?? 0).filter((w) => w > 0);
       if (logged.length) er.seenKg = [...new Set([...(er.seenKg ?? []), ...logged].map((w) => Math.round(w * 100) / 100))].sort((a, b) => a - b).slice(-80);
@@ -327,6 +366,11 @@ export async function approveChange(userId: string, changeId: string, client = n
   const next = applyEdits(routine, c.edits);
   next.title = withBadge(next.title, BADGE.on);
   await client.putRoutine(c.routineId, toPutBody(next));
+  // A workout's result counts whether or not its change is approved; lighter weights only count if they're used.
+  if (c.kind) {
+    const rr = (await getRules(userId)).routines[c.routineId];
+    if (rr) await saveRuleState(userId, c.routineId, rr, routine.title, c.items);
+  }
   await saveChange({ ...c, status: "applied" });
 }
 
@@ -354,7 +398,7 @@ export async function canUndo(userId: string, c: ChangeRecord, recent?: ChangeRe
 export async function redoChange(userId: string, changeId: string, client = new HevyClient(userId)) {
   const c = await getChange(userId, changeId);
   // Undone changes, and sessions that changed no weights (nothing to undo first).
-  if (!c || (c.status !== "undone" && c.status !== "nochange")) throw new Error("Only an undone change can be redone.");
+  if (!c || c.kind || (c.status !== "undone" && c.status !== "nochange")) throw new Error("Only an undone change can be redone.");
   const recent = await listChanges(userId, 60);
   const newest = recent.find((x) => x.routineId === c.routineId);
   if (newest?.id !== c.id) throw new Error("Only the latest change to a routine can be redone.");
@@ -390,6 +434,7 @@ export async function undoChange(userId: string, changeId: string, client = new 
       const k = exerciseKey(it.index, it.templateId);
       if (rr.exercises[k]) rr.exercises[k].state = it.prevState;
     }
+    if (c.ruleBefore && rr.exercises[c.ruleBefore.key]) rr.exercises[c.ruleBefore.key].rule = c.ruleBefore.rule;
   });
   await saveChange({ ...c, status: "undone" });
 }
@@ -470,6 +515,207 @@ export async function syncUser(userId: string, client = new HevyClient(userId)) 
     const r = await processWorkout(userId, w.id, client).catch(() => null);
     if (r && r.status !== "duplicate") processed++;
   }
-  await patchUser(userId, { lastSyncAt: startedAt });
+  // The newest workout of any kind, so a break is measured from real training, not just managed routines.
+  const ended = Math.max(0, ...events.map((e) => workoutTime(e.workout)));
+  const known = Date.parse(user.lastWorkoutAt ?? "") || 0;
+  await patchUser(userId, { lastSyncAt: startedAt, ...(ended > known ? { lastWorkoutAt: new Date(ended).toISOString() } : {}) });
+  await easeBackIn(userId, client).catch((e) => console.error("comeback", userId, e));
   return { processed };
+}
+
+/** When a workout finished, in ms (0 if Hevy didn't say). */
+function workoutTime(w: Workout | undefined | null): number {
+  return Date.parse(w?.end_time ?? w?.start_time ?? w?.created_at ?? "") || 0;
+}
+
+/**
+ * Comeback mode. Two weeks or more without a workout in Hevy: lower the
+ * weights in each managed routine before the first session back, and remember
+ * the old weight so progression can climb back to it in bigger steps. Goes a
+ * step lighter if the break gets longer. Each step happens once, can be undone
+ * (which also stops further steps), and waits for approval under "ask me first".
+ */
+export async function easeBackIn(userId: string, client = new HevyClient(userId), now = Date.now()): Promise<{ eased: number }> {
+  const user = await getUser(userId);
+  if (!user || user.disconnected || user.comeback === false) return { eased: 0 };
+  const known = Date.parse(user.lastWorkoutAt ?? "") || 0;
+  if (known && !breakPct(daysBetween(known, now))) return { eased: 0 };
+  const history = await listChanges(userId, HISTORY_CAP);
+  // What this break has been checked against. A session processed late (an old workout Hevy sends
+  // after the fact) changes it, so the routine it belongs to still gets looked at.
+  const latest = history.find((c) => !c.kind)?.id ?? "none";
+  const markFor = (last: number, pct: number | null) => `${last}|${pct}|${latest}`;
+  if (known && user.easedFor === markFor(known, breakPct(daysBetween(known, now)))) return { eased: 0 };
+  // Looks like a break (or we don't know yet): check with Hevy before touching anything.
+  const last = workoutTime(await client.latestWorkout());
+  if (!last) return { eased: 0 };
+  if (last !== known) await patchUser(userId, { lastWorkoutAt: new Date(last).toISOString() });
+  const days = daysBetween(last, now);
+  const pct = breakPct(days);
+  const mark = markFor(last, pct);
+  if (!pct || user.easedFor === mark) return { eased: 0 };
+
+  const rules = await getRules(userId);
+  let eased = 0;
+  let failed = false;
+  for (const managed of Object.values(rules.routines)) {
+    if (!managed.enabled) continue;
+    try {
+      if (await easeRoutine(user, managed, history.filter((c) => c.routineId === managed.routineId), { last, days, pct }, client)) eased++;
+    } catch (e) {
+      failed = true; // the next sync tries this routine again
+      console.error("comeback", managed.routineId, e);
+    }
+  }
+  if (!failed) await patchUser(userId, { easedFor: mark });
+  return { eased };
+}
+
+async function easeRoutine(user: UserRecord, managed: RoutineRules, history: ChangeRecord[], gap: { last: number; days: number; pct: number }, client: HevyClient): Promise<boolean> {
+  const { userId } = user;
+  const routineId = managed.routineId;
+  // Only routines NextSet has seen trained: a new user's weights are left as they set them.
+  if (!history.some((c) => !c.kind)) return false;
+  const thisBreak = history.filter((c) => c.kind === "comeback" && c.breakFrom === gap.last);
+  if (thisBreak.some((c) => c.status === "undone" || (c.status === "rejected" && c.error !== "superseded"))) return false; // they said no
+  const done = thisBreak.find((c) => c.status === "applied");
+  if (done && (done.breakPct ?? 0) >= gap.pct) return false;
+
+  const kv = getKV();
+  const workoutId = `break_${routineId}_${gap.last}_${Math.round(gap.pct * 100)}`;
+  const claimKey = keys.processed(userId, workoutId);
+  const claim = await claimWorkout(claimKey);
+  if (!claim) return false;
+  const finish = () => kv.set(claimKey, { at: new Date().toISOString(), done: true });
+  if (claim === "takeover") {
+    const prior = history.find((c) => c.workoutId === workoutId);
+    if (prior) {
+      if (prior.status === "applying") await resumeApplying(userId, prior.id, client);
+      await finish();
+      return prior.status === "applying";
+    }
+  }
+  let saved = false;
+  try {
+    const routine = await client.getRoutine(routineId);
+    const filled = await buildRoutineRules(client, routine, managed, user.units);
+    // A longer break goes from the weight already eased, not from the top again.
+    const factor = (1 - gap.pct) / (1 - (done?.breakPct ?? 0));
+    const why = `${breakLength(gap.days)} since your last workout.`;
+    const auto = autoSides(routine.exercises);
+    const items: ChangeItem[] = [];
+    for (const [index, ex] of routine.exercises.entries()) {
+      const er = filled.exercises[exerciseKey(index, ex.exercise_template_id)];
+      if (!er) continue;
+      const r = ease(ex, { ...er.rule, stackKg: er.stack, seenKg: er.seenKg }, er.state, user.units, factor, why);
+      if (!r.changed) continue;
+      const after = filled.warmupsFollow !== false ? scaleWarmups(ex.sets, r.sets, er.rule.roundStep, user.units) : r.sets;
+      const item: ChangeItem = { side: resolveSide(er, auto), index, templateId: er.templateId, title: er.title, ruleKind: er.rule.kind, changed: true, before: ex.sets, after, reason: r.reason, prevState: er.state, nextState: r.state };
+      guardJump(item, user.units);
+      if (item.changed) items.push(item);
+    }
+    addLoads(items, filled, user);
+    if (!items.length) {
+      await finish();
+      return false;
+    }
+    const ask = user.askFirst || items.some((i) => filled.exercises[exerciseKey(i.index, i.templateId)]?.rule.askFirst);
+    const change: ChangeRecord = {
+      id: newChangeId(),
+      userId,
+      workoutId,
+      workoutTitle: `Easing you back in after ${breakLength(gap.days)}`,
+      routineId,
+      routineTitle: plainTitle(routine.title),
+      createdAt: new Date().toISOString(),
+      status: ask ? "pending" : "applying",
+      kind: "comeback",
+      breakFrom: gap.last,
+      breakPct: gap.pct,
+      items,
+      edits: items.map((i) => editFor(routine, i)),
+    };
+    await dropWaitingComeback(userId, routineId); // an earlier, smaller step nobody answered
+    if (!ask) await saveVersion(userId, change.id, routine);
+    await saveChange(change);
+    saved = true;
+    await rememberFilled(userId, routineId, filled);
+    if (ask) await putBadge(client, routine, BADGE.waiting);
+    else await resumeApplying(userId, change.id, client, routine);
+    await finish();
+    return true;
+  } catch (e) {
+    if (!saved) await kv.delete(claimKey);
+    throw e;
+  }
+}
+
+export type StuckChoice = "drop" | "range" | "keep";
+
+/**
+ * The lifter's answer when a lift has stopped improving: drop back and build
+ * up again, work in a wider rep range, or keep going. The first two are
+ * written into Hevy straight away and can be undone like any other change.
+ */
+export async function answerStuck(userId: string, routineId: string, key: string, choice: StuckChoice, client = new HevyClient(userId)): Promise<void> {
+  const user = await getUser(userId);
+  const managed = (await getRules(userId)).routines[routineId];
+  const latest = (await listChanges(userId, HISTORY_CAP)).find((c) => c.routineId === routineId && !c.kind);
+  if (!user || !managed || !managed.exercises[key]) throw new Error("not found");
+  const seen = () =>
+    updateRules(userId, (rec) => {
+      const er = rec.routines[routineId]?.exercises[key];
+      if (!er) return;
+      er.stallSeen = latest?.id ?? "none";
+      er.stallSeenAt = new Date().toISOString();
+    });
+  if (choice === "keep") return void (await seen());
+
+  const routine = await client.getRoutine(routineId);
+  const filled = await buildRoutineRules(client, routine, managed, user.units);
+  const er = filled.exercises[key];
+  const ex = er && routine.exercises[er.index];
+  if (!er || !ex) throw new Error("not found");
+  let after: RoutineSet[];
+  let reason: string;
+  let nextState = er.state;
+  if (choice === "drop") {
+    const r = ease(ex, { ...er.rule, stackKg: er.stack, seenKg: er.seenKg }, er.state, user.units, 0.9, "You chose to drop back and build up.");
+    if (!r.changed) throw new Error("too light to drop");
+    after = filled.warmupsFollow !== false ? scaleWarmups(ex.sets, r.sets, er.rule.roundStep, user.units) : r.sets;
+    reason = r.reason;
+    nextState = r.state;
+  } else {
+    if (er.rule.kind !== "double") throw new Error("range is for double progression");
+    const now = ex.sets.find((s) => s.rep_range)?.rep_range;
+    const min = er.rule.repMin ?? now?.start ?? 8;
+    const max = Math.min(30, (er.rule.repMax ?? now?.end ?? 12) + 3);
+    after = ex.sets.map((s) => (!s.type || s.type === "normal" || s.type === "failure" ? { ...s, reps: null, rep_range: { start: min, end: max } } : { ...s }));
+    reason = `You chose a wider range: ${min}-${max} reps at the same weight. It goes up once every set reaches ${max}.`;
+    nextState = { ...er.state, fails: 0 };
+    await updateRules(userId, (rec) => {
+      const live = rec.routines[routineId]?.exercises[key];
+      if (live) live.rule = { ...live.rule, repMin: min, repMax: max };
+    });
+  }
+  const item: ChangeItem = { side: resolveSide(er, autoSides(routine.exercises)), index: er.index, templateId: er.templateId, title: er.title, ruleKind: er.rule.kind, changed: true, before: ex.sets, after, reason, prevState: er.state, nextState };
+  addLoads([item], filled, user);
+  const change: ChangeRecord = {
+    id: newChangeId(),
+    userId,
+    workoutId: `reset_${routineId}_${Date.now()}`,
+    workoutTitle: `${er.title}: ${choice === "drop" ? "dropped back to build up" : "wider rep range"}`,
+    routineId,
+    routineTitle: plainTitle(routine.title),
+    createdAt: new Date().toISOString(),
+    status: "applying",
+    kind: "reset",
+    ...(choice === "range" ? { ruleBefore: { key, rule: managed.exercises[key].rule } } : {}),
+    items: [item],
+    edits: [editFor(routine, item)],
+  };
+  await saveVersion(userId, change.id, routine);
+  await saveChange(change);
+  await resumeApplying(userId, change.id, client, routine);
+  await seen();
 }
