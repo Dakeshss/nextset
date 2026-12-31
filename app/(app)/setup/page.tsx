@@ -48,7 +48,7 @@ export default async function Setup({ searchParams }: { searchParams: Promise<Re
         </div>
         <div className="card stack">
           <h2>Routines</h2>
-          {routines.length === 0 && !error && <p className="muted">No routines found. Create one in Hevy, then reload this page.</p>}
+          {routines.length === 0 && !error && <p className="muted">You don&apos;t have any routines in Hevy, and that&apos;s fine.</p>}
           {routines.map((r) => (
             <label className="check" key={r.id}>
               <input type="checkbox" name="routine" value={r.id} defaultChecked={rules.routines[r.id]?.enabled ?? !user.setupDone} />
@@ -57,6 +57,9 @@ export default async function Setup({ searchParams }: { searchParams: Promise<Re
               </span>
             </label>
           ))}
+          <p className="muted small" style={{ marginBottom: 0 }}>
+            Build your workouts as you go? {routines.length > 0 && "Leave them all unticked. "}My lifts shows your next target for every exercise you log.
+          </p>
         </div>
         <div className="card stack">
           <div>

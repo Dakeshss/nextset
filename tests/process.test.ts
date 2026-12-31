@@ -56,6 +56,9 @@ class FakeHevy {
   async exerciseHistory() {
     return [];
   }
+  async recentWorkouts() {
+    return [];
+  }
   async workoutEventsSince() {
     return this.events;
   }

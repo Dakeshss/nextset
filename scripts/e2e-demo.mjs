@@ -31,6 +31,12 @@ check("undo works in the demo", (await weights()) !== before || t.includes("same
 t = await press("Progress");
 check("demo progress shows both sides", t.includes("Left and right") && t.includes("beat the last one"));
 check("progress fits a phone", await fits());
+await press("Lifts");
+t = await text();
+check("demo has My lifts, with and without a routine", t.includes("Incline Bench Press (Dumbbell)") && t.includes("28 kg") && /Ready in (Push|Pull|Legs) A/.test(t), t.slice(0, 500));
+await p.type("input[type=search]", "crunch");
+check("finding a lift by name", (await p.$$(".mylift")).length === 1);
+check("my lifts fits a phone", await fits());
 check("demo sends nothing anywhere", !calls.length, calls.join());
 
 await p.goto(APP + "/", { waitUntil: "networkidle0" });

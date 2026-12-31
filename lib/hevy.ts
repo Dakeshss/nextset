@@ -148,6 +148,16 @@ export class HevyClient {
     return null;
   }
 
+  /** The newest workouts of any kind, newest first. */
+  async recentWorkouts(count: number): Promise<Workout[]> {
+    type Page = { page_count?: number; workouts?: Workout[] };
+    const get = (page: number) => this.call<Page>(`/v1/workouts?page=${page}&pageSize=10`);
+    const first = await get(1);
+    const pages = Math.min(Math.ceil(count / 10), first.page_count ?? 1);
+    const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, i) => get(i + 2)));
+    return [first, ...rest].flatMap((p) => p.workouts ?? []).slice(0, count);
+  }
+
   /** The most recent workout of any kind. */
   async latestWorkout(): Promise<Workout | null> {
     const r = await this.call<{ workouts?: Workout[] }>(`/v1/workouts?page=1&pageSize=1`);

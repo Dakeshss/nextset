@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { answerStuckLift, approve, redo, refreshNow, reject, syncNow, undo } from "@/app/actions";
 import Freshen from "@/app/components/Freshen";
 import HomeView from "@/app/components/HomeView";
@@ -28,6 +29,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   // Show what we already have, now. Freshen checks Hevy behind the page and redraws it if anything is new.
   const [user, [rules, history]] = await requireUserWith((id) => Promise.all([getRules(id), listChanges(id, HISTORY_CAP)]));
+  // Someone who trains without routines has nothing on this page: their targets are in My lifts.
+  if (user.setupDone && !Object.keys(rules.routines).length && !history.length && !Object.keys(sp).length) redirect("/lifts");
   const tz = await viewerTz();
   const changes = history.slice(0, 40);
   const undoable = new Set<string>();

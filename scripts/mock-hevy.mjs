@@ -30,6 +30,7 @@ const templates = {
   PUSHDOWN: { id: "PUSHDOWN", title: "Triceps Pushdown (Cable)", type: "weight_reps", equipment: "machine", primary_muscle_group: "triceps" },
   OHP: { id: "OHP", title: "Overhead Press (Barbell)", type: "weight_reps", equipment: "barbell", primary_muscle_group: "shoulders" },
 };
+templates.PULLUP = { id: "PULLUP", title: "Pull Up", type: "bodyweight_reps", equipment: "none", primary_muscle_group: "lats" };
 let tokenN = 0;
 const json = (res, code, body) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
 const auth = (req) => (req.headers.authorization || "").startsWith("Bearer tok");
@@ -67,6 +68,13 @@ http.createServer(async (req, res) => {
     const id = url.searchParams.get("id"); const reps = Number(url.searchParams.get("reps") || 12);
     state.workouts[id] = { id, title: "Push A", routine_id: "R1", created_at: new Date().toISOString(), missed: url.searchParams.get("missed") === "1",
       exercises: state.routine.exercises.map((e, i) => ({ exercise_template_id: e.exercise_template_id, pinned_notes: [...(e.pinned_notes ?? []), ...(note && i === 0 ? [{ content: note }] : [])], sets: e.sets.map((x) => ({ type: x.type, weight_kg: x.weight_kg, reps: x.type === "warmup" ? x.reps : reps })) })) };
+    return json(res, 200, { ok: true });
+  }
+  if (url.pathname === "/_free") {
+    // A workout built as they went: no routine. sets=BENCH:60x12,60x12;PULLUP:0x8
+    const id = url.searchParams.get("id");
+    const exercises = url.searchParams.get("sets").split(";").map((e) => { const [t, s] = e.split(":"); return { exercise_template_id: t, title: templates[t]?.title, sets: s.split(",").map((x) => { const [kg, reps] = x.split("x").map(Number); return { type: "normal", weight_kg: kg || null, reps }; }) }; });
+    state.workouts[id] = { id, title: "Workout", created_at: new Date().toISOString(), missed: true, exercises };
     return json(res, 200, { ok: true });
   }
   if (url.pathname === "/_fire") {

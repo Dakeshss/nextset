@@ -42,7 +42,7 @@ export interface Stuck {
   history: Array<{ date: string; reps: string; kg: number }>;
 }
 
-function setsLabel(sets: RoutineSet[]): string {
+export function setsLabel(sets: RoutineSet[]): string {
   const w = sets.filter(isWorking);
   if (!w.length) return "";
   const label = (s: RoutineSet) => (s.rep_range?.end != null ? `${s.rep_range.start}-${s.rep_range.end}` : s.reps != null ? `${s.reps}` : s.duration_seconds != null ? `${s.duration_seconds} s` : "");

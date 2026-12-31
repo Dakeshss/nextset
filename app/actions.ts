@@ -3,11 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { HevyClient } from "@/lib/hevy";
+import { habit } from "@/lib/lifts";
 import { pool } from "@/lib/pool";
 import { answerStuck, applyRange, approveChange, buildRoutineRules, redoChange, refreshRoutines, rejectChange, sameRange, setRoutineStatus, syncUser, undoChange } from "@/lib/process";
 import { convertRuleUnits, rangeText, readRange, sanitizeRule } from "@/lib/rules/guess";
 import { clearSession, requireUser } from "@/lib/session";
-import { deleteUserData, getRules, patchUser, updateRules, type RoutineRules } from "@/lib/store";
+import { deleteUserData, getLifts, getRules, patchUser, updateLifts, updateRules, type RoutineRules } from "@/lib/store";
 import type { RuleConfig, RuleKind, Units } from "@/lib/types";
 
 const KINDS: RuleKind[] = ["double", "linear", "rpe", "topset", "gzclp", "hold"];
@@ -16,6 +17,11 @@ function num(v: FormDataEntryValue | null, fallback?: number): number | undefine
   if (v == null || v === "") return fallback;
   const n = Number(v);
   return Number.isFinite(n) ? n : fallback;
+}
+
+/** A new range starts with a clean slate in My lifts: misses against the old one don't count. */
+async function restartLifts(userId: string) {
+  if (await getLifts(userId)) await updateLifts(userId, (rec) => void (rec.since = Date.now()));
 }
 
 /** What the page after a range change needs to say: how many lifts, and how many routines Hevy didn't take. */
@@ -57,7 +63,10 @@ export async function saveSetup(form: FormData) {
   // Writing the range also put the 🟢 on, and `routines` is out of date for the ones it touched.
   const on = built.filter((r) => r.enabled && !ranged?.written.includes(r.routineId)).map((r) => r.routineId);
   await setRoutineStatus(user.userId, { on, off: built.filter((r) => !r.enabled).map((r) => r.routineId) }, client, routines.filter((r) => !ranged?.failed.includes(r.id)));
+  if (JSON.stringify(repRange) !== JSON.stringify(user.repRange)) await restartLifts(user.userId).catch((e) => console.error("lifts: range", e));
   revalidatePath("/dashboard");
+  // No routines: My lifts is their home.
+  if (!built.some((r) => r.enabled)) redirect("/lifts?welcome=1");
   redirect(`/dashboard?welcome=1${ranged ? rangeResult(ranged) : ""}`);
 }
 
@@ -130,6 +139,7 @@ export async function saveRange(form: FormData) {
   const range = readRange(form.get("range"), form.get("rangeLow"), form.get("rangeHigh"));
   if (form.get("range") === "own" && !range) redirect("/settings?error=range#reps");
   await patchUser(user.userId, { repRange: range });
+  if (JSON.stringify(range) !== JSON.stringify(user.repRange)) await restartLifts(user.userId).catch((e) => console.error("lifts: range", e));
   let result = "";
   if (range && form.get("existing") === "on") {
     const on = Object.values((await getRules(user.userId)).routines).filter((r) => r.enabled);
@@ -138,6 +148,31 @@ export async function saveRange(form: FormData) {
   }
   revalidatePath("/settings");
   redirect(`/settings?range=${range ? rangeText(range) : "routine"}${result}#reps`);
+}
+
+/** The rep range for one lift in My lifts. */
+export async function saveLiftGoal(form: FormData) {
+  const user = await requireUser();
+  const t = String(form.get("lift"));
+  const range = readRange("own", form.get("rangeLow"), form.get("rangeHigh"));
+  if (!range) redirect("/lifts?error=range");
+  await updateLifts(user.userId, (rec) => {
+    if (Object.hasOwn(rec.goals, t)) rec.goals[t] = { ...range, own: true, at: Date.now() };
+  });
+  revalidatePath("/lifts");
+  redirect("/lifts?saved=1");
+}
+
+export async function clearLiftGoal(form: FormData) {
+  const user = await requireUser();
+  const t = String(form.get("lift"));
+  await updateLifts(user.userId, (rec) => {
+    if (!Object.hasOwn(rec.goals, t)) return;
+    // Forget the choice and go by how they train it, or their range in Settings.
+    rec.goals[t] = { ...habit(rec.workouts.flatMap((w) => w.lifts.filter((l) => l.t === t).slice(0, 1).map((l) => l.sets))), at: Date.now() };
+  });
+  revalidatePath("/lifts");
+  redirect("/lifts?saved=1");
 }
 
 export async function toggleRoutine(form: FormData) {

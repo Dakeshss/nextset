@@ -4,7 +4,7 @@ export default function Privacy() {
   return (
     <div className="narrow prose" style={{ padding: "36px 18px 40px" }}>
       <h1>Privacy</h1>
-      <p className="muted">Last updated 29 December 2026.</p>
+      <p className="muted">Last updated 31 December 2026.</p>
       <h2>What NextSet can access</h2>
       <p>
         When you connect, Hevy shows the permissions NextSet asks for: reading workouts and exercise history, reading and editing routines, and reading exercise details (name, equipment, muscle group). Hevy also shares your username and profile picture with every app.
@@ -15,12 +15,13 @@ export default function Privacy() {
         <li>The access tokens for your Hevy connection, encrypted with AES-256-GCM.</li>
         <li>Your settings: units, which routines are managed, each exercise&apos;s rule, and the weights you enter or log for each exercise (so NextSet knows what your equipment can load).</li>
         <li>A history of NextSet&apos;s own changes, and a copy of each routine just before it was changed, so changes can be undone.</li>
+        <li>For My lifts: the exercises, weights and reps from your last 60 workouts, when you did them, and the rep range for each lift.</li>
         <li>The notes that are part of your routines, so NextSet can tell them apart from something new you type during a workout.</li>
         <li>When your last workout was, so NextSet knows if you&apos;ve had time off.</li>
         <li>On your own device: a cookie that keeps you signed in, and one with your time zone, so dates are right.</li>
         <li>Basic exercise details (name, equipment, muscle group) to pick sensible weight increments.</li>
       </ul>
-      <p>Workouts themselves are read when you save them and are not kept, apart from the sets shown in the change history. That includes the notes you type on an exercise and the workout&apos;s description: NextSet looks in them for words like “hurt” or “deload”, acts on the one it finds, and keeps only which one it was.</p>
+      <p>The rest of a workout isn&apos;t kept: not its title, photos, description or notes. NextSet looks in the notes you type on an exercise and in the workout&apos;s description for words like “hurt” or “deload”, acts on the one it finds, and keeps only which one it was, with a short code that shows if the same note comes up again.</p>
       <p>If you photograph a weight stack, the photo is read on your own phone. It is never uploaded or saved, and only the weights you confirm are kept.</p>
       <h2>What is never done</h2>
       <ul>

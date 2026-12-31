@@ -1,5 +1,6 @@
 import { ease, progress } from "./rules/engine";
 import { loadText } from "./loading";
+import type { LiftsRecord, LoggedWorkout } from "./lifts";
 import { evenOutSides } from "./sides";
 import type { ChangeItem, ChangeRecord, RulesRecord } from "./store";
 import { scaleWarmups } from "./warmups";
@@ -174,6 +175,23 @@ export function demoRules(w: DemoWorld): RulesRecord {
       ]),
     ),
   } as RulesRecord;
+}
+
+/** The workouts behind My lifts: everything above, plus one built as they went in a hotel gym. */
+export function demoLifts(w: DemoWorld): LiftsRecord {
+  const from = w.changes
+    .filter((c) => !c.kind)
+    .map((c): LoggedWorkout => ({ id: c.workoutId, at: Date.parse(c.createdAt), routineId: c.routineId, lifts: c.items.map((i) => ({ t: i.templateId, title: i.title, sets: i.done!.map((d) => ({ kg: d.weight_kg, reps: d.reps ?? 0 })) })) }));
+  const last = from.find((x) => x.id === `demo-legs-w${SCRIPTED - 1}`)!.at;
+  const free = (id: string, days: number, lifts: Array<[string, string, Array<[number | null, number]>]>): LoggedWorkout => ({ id, at: last + days * 864e5, lifts: lifts.map(([t, title, s]) => ({ t, title, sets: s.map(([kg, reps]) => ({ kg, reps })) })) });
+  const workouts = [
+    ...from,
+    free("demo-free-2", 0.2, [["demo-incline", "Incline Bench Press (Dumbbell)", [[26, 12], [26, 12], [26, 12]]], ["demo-crunch", "Cable Crunch", [[35, 14], [35, 13], [35, 12]]], ["demo-pullup", "Pull Up", [[null, 9], [null, 8], [null, 7]]]]),
+    free("demo-free-1", -6.8, [["demo-incline", "Incline Bench Press (Dumbbell)", [[26, 11], [26, 10], [26, 10]]], ["demo-crunch", "Cable Crunch", [[35, 13], [35, 12], [35, 12]]], ["demo-pullup", "Pull Up", [[null, 8], [null, 8], [null, 7]]]]),
+  ].sort((a, b) => b.at - a.at);
+  const info = { "demo-incline": { type: "weight_reps", equipment: "dumbbell", muscle: "chest" }, "demo-crunch": { type: "weight_reps", equipment: "machine", muscle: "abdominals" }, "demo-pullup": { type: "bodyweight_reps", equipment: "none", muscle: "lats" } };
+  const goals = { "demo-incline": { min: 8, max: 12 }, "demo-crunch": { min: 12, max: 15 } };
+  return { v: 1, workouts, info, goals, since: 0 };
 }
 
 /** The lifter's answer to the stuck overhead press. */
