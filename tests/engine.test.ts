@@ -222,15 +222,6 @@ describe("stall detection", () => {
   });
 });
 
-describe("doubleRangeFor", () => {
-  it("uses the standard 8-12, keeping a double rule's own range", async () => {
-    const { doubleRangeFor } = await import("../lib/rules/guess");
-    expect(doubleRangeFor({ kind: "linear", increment: 2.5, roundStep: 2.5, targetReps: 5 })).toEqual({ repMin: 8, repMax: 12 });
-    expect(doubleRangeFor({ kind: "linear", increment: 2.5, roundStep: 2.5 })).toEqual({ repMin: 8, repMax: 12 });
-    expect(doubleRangeFor({ kind: "double", increment: 2.5, roundStep: 2.5, repMin: 10, repMax: 15 })).toEqual({ repMin: 10, repMax: 15 });
-  });
-});
-
 describe("sanitizeRule", () => {
   it("rejects typos and impossible values", async () => {
     const { sanitizeRule } = await import("../lib/rules/guess");

@@ -140,6 +140,10 @@ export function summarize(changes: ChangeRecord[], units: Units = "kg"): Progres
       if (topKg(item.before) == null && topKg(item.after) == null) continue; // timed or bodyweight
       const key = `${item.templateId}:${item.side ?? ""}`;
       let ex = byExercise.get(key);
+      if (c.kind === "range") {
+        if (ex) ex.current = item.after; // same weight, new reps to aim for
+        continue;
+      }
       if (c.kind) {
         // Not a session: it moves the target, but isn't a hit or a miss.
         if (!ex) continue;

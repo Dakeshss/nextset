@@ -1,5 +1,5 @@
 import type { Reply } from "./replies";
-import type { RuleConfig, RuleState, RoutineSet, Units, Routine } from "./types";
+import type { RepGoal, RuleConfig, RuleState, RoutineSet, Units, Routine } from "./types";
 import type { ExerciseEdit } from "./routine";
 
 /** Tiny key-value interface: Netlify Blobs in production, memory in tests and local dev. */
@@ -95,6 +95,8 @@ export interface UserRecord {
   /** Say which plates to load on barbell lifts (default on), and what the bar weighs in the lifter's units. */
   plates?: boolean;
   bar?: number;
+  /** The rep range they chose for their lifts. Unset: go by each routine, and 8-12 where it doesn't say. */
+  repRange?: RepGoal;
   /** Ease back in after time off (default on). */
   comeback?: boolean;
   /** When the last workout in Hevy ended, from any routine. */
@@ -178,13 +180,15 @@ export interface ChangeRecord {
   /** When the workout itself finished. createdAt is when NextSet got to it. Older records don't have it. */
   trainedAt?: string;
   status: ChangeStatus;
-  /** Not the result of a workout. "comeback": lighter weights after time off. "reset": the lifter's answer to a stuck lift. */
-  kind?: "comeback" | "reset";
+  /** Not the result of a workout. "comeback": lighter weights after time off. "reset": the lifter's answer to a stuck lift. "range": the rep range they chose. */
+  kind?: "comeback" | "reset" | "range";
   /** Comeback: when the break started (ms) and how much was taken off (0.1 = 10%). */
   breakFrom?: number;
   breakPct?: number;
   /** A rule this change also edited, so undo can put it back. */
   ruleBefore?: { key: string; rule: RuleConfig };
+  /** Range: each exercise's rule before and after, so the write, a retry and undo all agree. */
+  rules?: Record<string, { before: RuleConfig; after: RuleConfig }>;
   items: ChangeItem[];
   edits: ExerciseEdit[];
   error?: string;

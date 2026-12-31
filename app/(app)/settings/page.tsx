@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { deleteEverything, saveSettings, signOut, signOutEverywhere, toggleRoutine, useDoubleProgression } from "@/app/actions";
+import { deleteEverything, saveRange, saveSettings, signOut, signOutEverywhere, toggleRoutine } from "@/app/actions";
+import RangePicker from "@/app/components/RangePicker";
 import Submit from "@/app/components/Submit";
 import { BAR } from "@/lib/loading";
 import { REPLY_HELP } from "@/lib/replies";
@@ -8,6 +9,14 @@ import { getRules } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Settings, NextSet" };
+
+function rangeNotice(range: string, lifts?: string) {
+  const r = /^\d{1,2}(-\d{1,2})?$/.test(range) ? range : null;
+  if (!r) return "Saved. New routines keep the reps they have in Hevy.";
+  if (lifts == null) return `Saved. New routines get ${r} reps.`;
+  const n = Number(lifts) || 0;
+  return n ? `${n === 1 ? "One lift is" : `${n} lifts are`} on ${r} reps now, here and in Hevy. Undo it from Home if you change your mind.` : `Your lifts were already on ${r} reps.`;
+}
 
 export default async function Settings({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
@@ -19,7 +28,6 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       <h1>Settings</h1>
       <p className="muted">Signed in as {user.username}</p>
       {sp.saved && <div className="notice ok">Saved.</div>}
-      {sp.switched != null && <div className="notice ok">Switched {Number(sp.switched) || 0} exercise(s) to double progression. Check the ranges on each routine&apos;s Rules page.</div>}
       {sp.error === "confirm" && <div className="notice err">Tick the box to confirm before deleting your data.</div>}
 
       <div className="stack">
@@ -29,7 +37,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
             <span>
               Ask me first
               <span className="muted small" style={{ display: "block" }}>
-                Nothing changes in Hevy until you approve it here.
+                New weights wait here until you approve them.
               </span>
             </span>
           </label>
@@ -64,6 +72,33 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           <div>
             <Submit className="btn primary" busy="Saving">
               Save settings
+            </Submit>
+          </div>
+        </form>
+
+        <form action={saveRange} className="card stack" id="reps">
+          <div>
+            <h2>Reps</h2>
+            <p className="muted small" style={{ margin: 0 }}>
+              The range for routines you add from now on.
+            </p>
+          </div>
+          {sp.range && <div className="notice ok" style={{ margin: 0 }}>{rangeNotice(sp.range, sp.lifts)}</div>}
+          {sp.missed && <div className="notice err" style={{ margin: 0 }}>Hevy didn&apos;t take it on {Number(sp.missed) === 1 ? "one routine" : `${Number(sp.missed) || 0} routines`}, so {Number(sp.missed) === 1 ? "that one keeps" : "those keep"} the old reps. Try again in a minute.</div>}
+          {sp.error === "range" && <div className="notice err" style={{ margin: 0 }}>Type two numbers between 1 and 30.</div>}
+          <RangePicker value={user.repRange} />
+          <label className="check">
+            <input type="checkbox" className="switch" name="existing" />
+            <span>
+              Change the lifts I already have too
+              <span className="muted small" style={{ display: "block" }}>
+                Every weighted lift in the routines that are on, here and in Hevy. Weights stay the same. GZCLP, RPE and top-set lifts keep their own reps.
+              </span>
+            </span>
+          </label>
+          <div>
+            <Submit className="btn primary" busy="Updating Hevy">
+              Save reps
             </Submit>
           </div>
         </form>
@@ -113,13 +148,6 @@ export default async function Settings({ searchParams }: { searchParams: Promise
               </div>
             </div>
           ))}
-          <form action={useDoubleProgression} className="row" style={{ borderTop: "1px solid var(--line)", padding: "14px 0" }}>
-            <div className="small">
-              <b>Double progression for every weighted lift</b>
-              <div className="muted">Same weight until every set reaches 12 reps, then add weight. Bodyweight holds stay as they are.</div>
-            </div>
-            <Submit className="btn small">Switch all</Submit>
-          </form>
         </section>
 
         <section style={{ paddingTop: 22 }}>

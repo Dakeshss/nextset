@@ -205,6 +205,17 @@ It's a fixed list of phrases, not AI, so the same words always do the same thing
 `);
 }
 
+// ---- Choosing a rep range ----
+parts.push(`## Choosing your rep range
+
+When you set up, NextSet can keep the reps in your routines or use one range for every weighted lift: 4-6, 6-8, 8-12, 12-15 or your own. The range goes on every working set in Hevy, the weight stays the same, and each lift moves to double progression in that range. Your lifts change only in the routines you just ticked.
+
+- **Left alone:** warm-ups, drop sets, bodyweight and timed exercises, and lifts on GZCLP, RPE or top set, which have their own reps.
+- **Later:** Settings changes the range for all your lifts, and a routine's Rules page changes it for one. Both reach Hevy straight away and can be undone from Home.
+- **If Hevy doesn't answer:** the routine keeps its old reps in both places, so the two never disagree.
+- **More reps than before?** You start at the same weight. Type "too heavy" in the note to go down a step next time; two sessions below the range drop it 10% as usual.
+`);
+
 // ---- Stuck lifts ----
 parts.push(`## When a lift is stuck
 

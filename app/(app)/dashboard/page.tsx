@@ -39,7 +39,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
   return (
     <>
-      {sp.welcome && <div className="notice ok">You&apos;re set. Save a workout from one of your routines in Hevy and the next one appears here, and in the routine itself.</div>}
+      {sp.welcome && <div className="notice ok">You&apos;re set. Save a workout from one of your routines in Hevy and the next one appears here, and in the routine itself.{Number(sp.lifts) > 0 && ` Your rep range is on ${Number(sp.lifts) === 1 ? "one lift" : `${Number(sp.lifts)} lifts`} now, in Hevy too.`}</div>}
+      {sp.missed && <div className="notice err">Hevy didn&apos;t take the rep range on {Number(sp.missed) === 1 ? "one routine" : `${Number(sp.missed) || 0} routines`}. Set it again from Settings in a minute.</div>}
       {sp.error && <div className="notice err">{Object.hasOwn(DASH_ERRORS, String(sp.error)) ? DASH_ERRORS[String(sp.error)] : DASH_ERRORS.action}</div>}
       {sp.refreshed && <div className="notice ok">Routines re-read from Hevy.</div>}
       {sp.synced != null && <div className="notice">{sp.synced === "0" ? "Checked Hevy. Nothing new." : `Checked Hevy. ${sp.synced === "1" ? "One workout" : `${Number(sp.synced) || 0} workouts`} picked up.`}</div>}
