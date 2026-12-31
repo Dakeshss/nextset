@@ -90,6 +90,23 @@ Hevy has no left/right split, so add the exercise **twice** to the routine: Next
 | 12, 12, 12 | 11, 10, 10 | Did 12, 12, 12 at 10 kg (range 8-12). Top of the range on every set. Earned 12 kg, but staying at 10 kg until your right side gets there too. | Did 11, 10, 10 at 10 kg (range 8-12). Keep 10 kg and aim for 12, 11, 11 next time; it goes up once every set reaches 12. | 3 × 8-12 @ 10 kg / 3 × 8-12 @ 10 kg |
 | 12, 12, 12 | 12, 12, 12 | Did 12, 12, 12 at 10 kg (range 8-12). Top of the range on every set. Next: 12 kg, aim for 8-12 reps. | Did 12, 12, 12 at 10 kg (range 8-12). Top of the range on every set. Next: 12 kg, aim for 8-12 reps. | 3 × 8-12 @ 12 kg / 3 × 8-12 @ 12 kg |
 
+## Weights your machine has
+
+Weight stacks rarely go up in 2.5 kg steps. Tell NextSet what's on the machine and it only asks for weights you can set the pin to, going up and coming down.
+
+1. In NextSet, open the routine's **Rules** from Home and find the exercise.
+2. Press **Photograph the stack** and take the photo straight on, close enough for the numbers to fill it. A photo you already have works too.
+3. Check the numbers. Dashed ones were hidden behind the pin or blurry, so they're filled in from the pattern. Tap one to remove it, or **+** to add the next plate.
+4. Press **Use these**, then **Save rules**.
+
+The photo is read on your phone and never uploaded. You can also type the weights: the first few and the last are enough ("5, 12, 19 ... 96"). Each exercise keeps its own list, so for left and right copies, or the same machine in another routine, copy the numbers across. Without a list, NextSet uses the steps you set and learns from the weights you log. Example: Chest Press machine with 45, 52, 59 and 66 kg, double progression 8-12.
+
+| # | Routine said | You did | NextSet's note in Hevy | Next session |
+|---|---|---|---|---|
+| 1 | 3 × 8-12 @ 52 kg | 12, 12, 12 | Did 12, 12, 12 at 52 kg (range 8-12). Top of the range on every set. Next: 59 kg, aim for 8-12 reps. | 3 × 8-12 @ 59 kg |
+| 2 | 3 × 8-12 @ 59 kg | 7, 7, 6 | Did 7, 7, 6 at 59 kg (range 8-12). Below 8 reps. Holding 59 kg (miss 1 of 2). | 3 × 8-12 @ 59 kg |
+| 3 | 3 × 8-12 @ 59 kg | 7, 6, 6 | Did 7, 6, 6 at 59 kg (range 8-12). Below 8 reps. Missed 2 sessions in a row, so deload 10% to 52 kg. | 3 × 8-12 @ 52 kg |
+
 ## Coming back after time off
 
 After two weeks without any workout in Hevy, NextSet lowers the weights in your managed routines before your first session back. The longer the break, the lighter the start:

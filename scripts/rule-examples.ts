@@ -130,6 +130,24 @@ Hevy has no left/right split, so add the exercise **twice** to the routine: Next
 ${rowsLR.join("\n")}
 `);
 
+// ---- Machine stacks ----
+parts.push(
+  run(
+    "Weights your machine has",
+    `Weight stacks rarely go up in 2.5 kg steps. Tell NextSet what's on the machine and it only asks for weights you can set the pin to, going up and coming down.
+
+1. In NextSet, open the routine's **Rules** from Home and find the exercise.
+2. Press **Photograph the stack** and take the photo straight on, close enough for the numbers to fill it. A photo you already have works too.
+3. Check the numbers. Dashed ones were hidden behind the pin or blurry, so they're filled in from the pattern. Tap one to remove it, or **+** to add the next plate.
+4. Press **Use these**, then **Save rules**.
+
+The photo is read on your phone and never uploaded. You can also type the weights: the first few and the last are enough ("5, 12, 19 ... 96"). Each exercise keeps its own list, so for left and right copies, or the same machine in another routine, copy the numbers across. Without a list, NextSet uses the steps you set and learns from the weights you log. Example: Chest Press machine with 45, 52, 59 and 66 kg, double progression 8-12.`,
+    { kind: "double", increment: 2.5, roundStep: 2.5, repMin: 8, repMax: 12, stackKg: [45, 52, 59, 66] },
+    ex(sets(3, 52, null, [8, 12])),
+    [{ reps: [12, 12, 12] }, { reps: [7, 7, 6] }, { reps: [7, 6, 6] }],
+  ),
+);
+
 // ---- Coming back after time off ----
 {
   const rule: RuleConfig = { kind: "linear", increment: 5, roundStep: 2.5, targetReps: 5 };

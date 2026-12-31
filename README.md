@@ -29,11 +29,11 @@ Most progression tools tell you what to lift. You still have to put it into Hevy
 
 **2. It helps your weaker side catch up.** Hevy has no left/right split. Add an exercise twice and NextSet treats the copies as left and right: each side progresses on its own reps, the stronger side waits for the weaker one, and you can watch the gap close session by session. [Tests](tests/sides.test.ts)
 
-**3. It finishes the job in Hevy.** The new weights, the reason and the plates to load (“Load 20 + 1.25 a side”) are in the routine before your next session. Managed routines show 🟢 in your Hevy list, or 🟡 when a change is waiting for your OK.
+**3. It finishes the job in Hevy.** The new weights, the reason, the reps you gained (“+3 reps on last time”) and the plates to load (“Load 20 + 1.25 a side”) are in the routine before your next session. Managed routines show 🟢 in your Hevy list, or 🟡 when a change is waiting for your OK.
 
 **4. It runs *your* program.** Double progression, linear, RPE, top set + back-offs, GZCLP or hold, chosen per exercise. Keep your PPL, GZCLP or coach's plan. [Every rule, session by session](docs/rules.md)
 
-**5. It only asks for weights your gym has.** Photograph a machine's weight stack and NextSet reads the numbers, works out the ones hidden behind the pin, and moves you from 52 to 59 kg, not to a 54.5 kg that doesn't exist. The photo is read on your phone and never uploaded. It also learns from the weights you log, and warm-ups scale with your working sets. [Tests](tests/stack.test.ts)
+**5. It only asks for weights your gym has.** Photograph a machine's weight stack and NextSet reads the numbers, works out the ones hidden behind the pin, and moves you from 52 to 59 kg, not to a 54.5 kg that doesn't exist. The photo is read on your phone and never uploaded. It also learns from the weights you log, and warm-ups scale with your working sets. [How to take the photo](docs/rules.md#weights-your-machine-has) · [Tests](tests/stack.test.ts)
 
 **6. It knows life happens.** After two weeks away, your weights drop a little before your first session back, then climb in bigger steps to where you were. One session far below your last counts as an off day, not a miss. Repeated misses trigger a deload, and a lift that's really stuck gets [three ways out](docs/rules.md#when-a-lift-is-stuck).
 
@@ -53,14 +53,18 @@ Most progression tools tell you what to lift. You still have to put it into Hevy
 
 ![A weight stack with its labels read, and the four hidden behind the cord filled in](docs/screenshots/5-stack.png)
 
+In NextSet: open a routine's **Rules**, find the exercise, press **Photograph the stack**, check the numbers, **Use these**, **Save rules**. No machine nearby? Any photo of a weight stack works, and you can try it on the [landing page](https://nextset-hevy.netlify.app/) without an account.
+
 <sub>Screenshots use example data.</sub>
 
-## Test it in two minutes
+## Test it yourself
 
 1. **Without an account:** open the [full demo](https://nextset-hevy.netlify.app/demo). It's the real app with a made-up lifter: press “Finish the next workout” a few times, pick a way out for the stuck overhead press, undo something, then open Progress.
 2. **With Hevy:** [connect](https://nextset-hevy.netlify.app/), tick a routine, then save a workout started from it. Open the routine again in Hevy: the new weights and the `NextSet:` note are there.
 3. **Talk to it:** type “too heavy” in an exercise's note during the workout and see what comes back.
 4. **Left and right:** put the same exercise in a routine twice and log different reps on each.
+5. **Show it a machine:** on a routine's Rules page, press “Photograph the stack”. It then moves between the weights on that machine.
+6. **Put it on your phone:** add NextSet to your home screen and it opens like an app.
 
 ## The rules
 
