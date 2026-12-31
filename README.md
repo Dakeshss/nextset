@@ -98,7 +98,7 @@ If a webhook doesn't arrive, opening NextSet or the hourly check picks the worko
 
 ## Engineering
 
-- **245 unit tests**: every rule in kg and lb, replies typed in Hevy, crashes before and after the Hevy write, duplicate webhooks, token refresh races, undo, redo, left/right pairs and reading weight stacks.
+- **246 unit tests**: every rule in kg and lb, replies typed in Hevy, crashes before and after the Hevy write, duplicate webhooks, token refresh races, undo, redo, left/right pairs and reading weight stacks.
 - **145 browser checks** in eight scripts ([`scripts/`](scripts)) that run the whole flow against a mock Hevy: connecting, workouts, replies, stuck lifts, comebacks, approvals, undo, choosing a rep range, training without routines, export, reading a weight stack photo, the demo and the landing page.
 - **Accessible:** no WCAG A or AA problems found by axe on any page, and the animations switch off with your phone's reduced-motion setting.
 - **Fast pages:** Home shows in 0.1 s and checks Hevy behind the page, instead of making you wait 4.6 s for it. Setting up ten routines takes 2 to 3 s instead of 26 ([`bench/speed.ts`](bench/speed.ts), simulated delays). The landing page and demo are plain files on a CDN.
