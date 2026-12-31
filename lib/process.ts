@@ -6,12 +6,12 @@ import { ease, progress } from "./rules/engine";
 import { loadText, usesStandardBar } from "./loading";
 import { pool } from "./pool";
 import { ourNotes, replyFor, standingNotes } from "./replies";
-import { guessRule } from "./rules/guess";
+import { guessRule, rangeText } from "./rules/guess";
 import { isStalled } from "./rules/stall";
 import { autoSides, evenOutSides, resolveSide, SIDE_LABEL } from "./sides";
 import { scaleWarmups } from "./warmups";
 import { getChange, getKV, getRules, getUser, getVersion, HISTORY_CAP, keys, listChanges, patchUser, saveChange, saveVersion, updateRules, type ChangeItem, type ChangeRecord, type ExerciseRule, type RoutineRules, type UserRecord } from "./store";
-import type { RoutineSet, Routine, Workout } from "./types";
+import type { RepGoal, RoutineSet, Routine, RuleConfig, Workout } from "./types";
 import { fmt } from "./units";
 
 export const exerciseKey = (index: number, templateId: string) => `${index}:${templateId}`;
@@ -28,7 +28,7 @@ function newChangeId() {
 }
 
 /** Build rules for every exercise in a routine, keeping any the user already set. */
-export async function buildRoutineRules(client: HevyClient, routine: Routine, existing: RoutineRules | undefined, units: "kg" | "lb"): Promise<RoutineRules> {
+export async function buildRoutineRules(client: HevyClient, routine: Routine, existing: RoutineRules | undefined, units: "kg" | "lb", prefer?: RepGoal): Promise<RoutineRules> {
   const exercises: Record<string, ExerciseRule> = {};
   const used = new Set<string>();
   const kept = routine.exercises.map((ex, index) => {
@@ -51,7 +51,7 @@ export async function buildRoutineRules(client: HevyClient, routine: Routine, ex
     const equipment = prev?.equipment ?? (template ? (template.equipment ?? "none") : undefined);
     exercises[k] = prev
       ? { ...prev, index, title: ex.title ?? prev.title, ...(equipment ? { equipment } : {}) }
-      : { title: ex.title ?? template?.title ?? "Exercise", templateId: ex.exercise_template_id, index, rule: guessRule(ex, template, units), state: {}, ...(equipment ? { equipment } : {}) };
+      : { title: ex.title ?? template?.title ?? "Exercise", templateId: ex.exercise_template_id, index, rule: guessRule(ex, template, units, prefer), state: {}, ...(equipment ? { equipment } : {}) };
   }
   return { routineId: routine.id, title: plainTitle(routine.title), enabled: existing?.enabled ?? true, exercises, ...(existing?.warmupsFollow !== undefined ? { warmupsFollow: existing.warmupsFollow } : {}) };
 }
@@ -100,7 +100,7 @@ export async function processWorkout(userId: string, workoutId: string, client =
     if (later) return finish({ status: "skipped", reason: "older than a workout already counted" });
 
     const routine = await client.getRoutine(routineId);
-    const filled = await buildRoutineRules(client, routine, managed, user.units);
+    const filled = await buildRoutineRules(client, routine, managed, user.units, user.repRange);
 
     const items = await computeItems(client, routine, workout, filled, user, true);
 
@@ -247,7 +247,7 @@ export async function previewRoutine(userId: string, routineId: string, client =
     return { workout, items: prior.items, written: prior.status };
   }
   const routine = await client.getRoutine(routineId);
-  const filled = await buildRoutineRules(client, routine, managed, user.units);
+  const filled = await buildRoutineRules(client, routine, managed, user.units, user.repRange);
   // Undone: show what Redo would do, from the state before this workout was first counted.
   if (runs.length) rewindState(filled, runs[runs.length - 1]);
   return { workout, items: await computeItems(client, routine, workout, filled, user, false), written: null };
@@ -285,12 +285,14 @@ async function resumeApplying(userId: string, changeId: string, client: HevyClie
   if (!c || c.status !== "applying") return;
   const routine = fresh ?? (await client.getRoutine(c.routineId));
   const next = applyEdits(routine, c.edits);
-  next.title = withBadge(next.title, BADGE.on);
+  // A choice the lifter makes while a workout's changes still wait for approval keeps the 🟡.
+  const waiting = c.kind && (await listChanges(userId, 60)).some((x) => x.status === "pending" && x.routineId === c.routineId);
+  next.title = withBadge(next.title, waiting ? BADGE.waiting : BADGE.on);
   const already = JSON.stringify(toPutBody(next)) === JSON.stringify(toPutBody(routine));
   if (!already) await client.putRoutine(c.routineId, toPutBody(next));
   const rules = await getRules(userId);
   const rr = rules.routines[c.routineId];
-  if (rr) await saveRuleState(userId, c.routineId, rr, routine.title, c.items);
+  if (rr) await saveRuleState(userId, c.routineId, rr, routine.title, c.items, c.rules);
   await saveChange({ ...c, status: "applied" });
 }
 
@@ -303,11 +305,12 @@ async function rememberFilled(userId: string, routineId: string, filled: Routine
 }
 
 /** Move each exercise's rule state (miss counts, GZCLP stage) on by this session. */
-async function saveRuleState(userId: string, routineId: string, filled: RoutineRules, title: string, items: ChangeItem[]) {
+async function saveRuleState(userId: string, routineId: string, filled: RoutineRules, title: string, items: ChangeItem[], newRules: ChangeRecord["rules"] = {}) {
   await updateRules(userId, (rec) => {
     const rr = (rec.routines[routineId] ??= filled);
     rr.title = plainTitle(title);
     for (const [k, v] of Object.entries(filled.exercises)) rr.exercises[k] ??= v;
+    for (const [k, r] of Object.entries(newRules)) if (rr.exercises[k]) rr.exercises[k].rule = r.after;
     for (const it of items) {
       const k = exerciseKey(it.index, it.templateId);
       const er = rr.exercises[k];
@@ -379,6 +382,12 @@ export async function setRoutineStatus(userId: string, routineIds: { on: string[
   });
 }
 
+/** A rep range chosen after these weights were worked out still stands when they're approved. */
+function withNewerRange(e: ExerciseEdit, ranges: ChangeRecord[]): ExerciseEdit {
+  const goal = ranges.flatMap((x) => x.items).find((i) => i.index === e.index && i.templateId === e.exercise_template_id)?.after.find(isWorking);
+  return goal ? { ...e, sets: e.sets.map((s) => (isWorking(s) ? { ...s, reps: goal.reps, rep_range: goal.rep_range } : s)) } : e;
+}
+
 export async function approveChange(userId: string, changeId: string, client = new HevyClient(userId)) {
   const c = await getChange(userId, changeId);
   if (!c || c.status !== "pending") throw new Error("This change is not waiting for approval.");
@@ -386,7 +395,9 @@ export async function approveChange(userId: string, changeId: string, client = n
   // must not put its older weights back.
   const all = await listChanges(userId, 60);
   const since = all.slice(0, Math.max(0, all.findIndex((x) => x.id === c.id))).filter((x) => x.routineId === c.routineId && !["undone", "rejected", "error"].includes(x.status));
-  const edits = c.edits.filter((e) => !since.some((x) => x.items.some((i) => i.index === e.index && i.templateId === e.exercise_template_id && (i.changed || (i.done ?? []).some((d) => (d.weight_kg ?? 0) > 0)))));
+  const ranges = since.filter((x) => x.kind === "range");
+  const newer = since.filter((x) => x.kind !== "range");
+  const edits = c.edits.map((e) => withNewerRange(e, ranges)).filter((e) => !newer.some((x) => x.items.some((i) => i.index === e.index && i.templateId === e.exercise_template_id && (i.changed || (i.done ?? []).some((d) => (d.weight_kg ?? 0) > 0)))));
   if (!edits.length) {
     await saveChange({ ...c, status: "rejected", error: "superseded" });
     return;
@@ -467,6 +478,7 @@ export async function undoChange(userId: string, changeId: string, client = new 
       if (rr.exercises[k]) rr.exercises[k].state = it.prevState;
     }
     if (c.ruleBefore && rr.exercises[c.ruleBefore.key]) rr.exercises[c.ruleBefore.key].rule = c.ruleBefore.rule;
+    for (const [k, r] of Object.entries(c.rules ?? {})) if (rr.exercises[k]) rr.exercises[k].rule = r.before;
   });
   await saveChange({ ...c, status: "undone" });
 }
@@ -499,7 +511,7 @@ export async function refreshRoutines(userId: string, client = new HevyClient(us
       }
     }
     if (r) {
-      built.push(await buildRoutineRules(client, r, current.routines[id], user.units));
+      built.push(await buildRoutineRules(client, r, current.routines[id], user.units, user.repRange));
       // First time we see a managed routine without its 🟢, add it.
       if (current.routines[id].enabled && withBadge(r.title, null) === r.title) await setRoutineStatus(userId, { on: [id], off: [] }, client);
     }
@@ -666,7 +678,7 @@ async function easeRoutine(user: UserRecord, managed: RoutineRules, history: Cha
   let saved = false;
   try {
     const routine = await client.getRoutine(routineId);
-    const filled = await buildRoutineRules(client, routine, managed, user.units);
+    const filled = await buildRoutineRules(client, routine, managed, user.units, user.repRange);
     // A longer break goes from the weight already eased, not from the top again.
     const factor = (1 - gap.pct) / (1 - (done?.breakPct ?? 0));
     const why = `${breakLength(gap.days)} since your last workout.`;
@@ -740,7 +752,7 @@ export async function answerStuck(userId: string, routineId: string, key: string
   if (choice === "keep") return void (await seen());
 
   const routine = await client.getRoutine(routineId);
-  const filled = await buildRoutineRules(client, routine, managed, user.units);
+  const filled = await buildRoutineRules(client, routine, managed, user.units, user.repRange);
   const er = filled.exercises[key];
   const ex = er && routine.exercises[er.index];
   if (!er || !ex) throw new Error("not found");
@@ -798,4 +810,100 @@ export async function answerStuck(userId: string, routineId: string, key: string
     throw e;
   }
   await seen();
+}
+
+const isWorking = (s: RoutineSet) => !s.type || s.type === "normal" || s.type === "failure";
+
+/** The rep range to put on an exercise, or nothing to leave it alone. */
+type PickRange = (key: string, er: ExerciseRule) => RepGoal | undefined;
+
+/**
+ * What putting a rep range on a routine means: double progression in that range, and the range on each
+ * working set. Weights, warm-ups, drop sets, bodyweight and timed exercises stay as they are.
+ * `was` holds the rules from before, when the new ones are already saved (the Rules page).
+ */
+function planRange(routine: Routine, filled: RoutineRules, pick: PickRange, was: Record<string, RuleConfig> = {}): { items: ChangeItem[]; rules: NonNullable<ChangeRecord["rules"]> } {
+  const auto = autoSides(routine.exercises);
+  const items: ChangeItem[] = [];
+  const rules: NonNullable<ChangeRecord["rules"]> = {};
+  for (const [index, ex] of routine.exercises.entries()) {
+    const key = exerciseKey(index, ex.exercise_template_id);
+    const er = filled.exercises[key];
+    const range = er && pick(key, er);
+    if (!range || !ex.sets.some(isWorking)) continue;
+    const top = Math.max(0, ...ex.sets.map((s) => s.weight_kg ?? 0));
+    if (top === 0 && (!er.equipment || er.equipment === "none")) continue; // bodyweight
+    const before = was[key] ?? er.rule;
+    const after: RuleConfig = { ...er.rule, kind: "double", repMin: range.min, repMax: range.max, targetReps: undefined };
+    if (before.kind !== "double" || before.repMin !== range.min || before.repMax !== range.max) rules[key] = { before, after };
+    const fits = (s: RoutineSet) => !isWorking(s) || (s.rep_range?.start === range.min && s.rep_range?.end === range.max);
+    if (ex.sets.every(fits)) continue;
+    const sets = ex.sets.map((s) => (fits(s) ? { ...s } : { ...s, reps: range.min, rep_range: { start: range.min, end: range.max } }));
+    const heavy = top > 0 && range.min > (before.repMax ?? before.targetReps ?? 99) ? ` If ${range.min} is too many, type “too heavy” here.` : "";
+    const reason = `You chose ${rangeText(range)} reps. ${top > 0 ? "Same weight as before; it" : "The weight"} goes up once every set reaches ${range.max}.${heavy}`;
+    const nextState = before.kind === "double" ? { ...er.state, fails: 0 } : {};
+    items.push({ side: resolveSide(er, auto), index, templateId: er.templateId, title: er.title, ruleKind: "double", changed: true, before: ex.sets, after: sets, reason, prevState: er.state, nextState });
+  }
+  return { items, rules };
+}
+
+/** One range for every weighted lift, except ones on a program with its own reps (GZCLP, RPE, top set, hold). */
+export const sameRange = (range: RepGoal): PickRange => (_key, er) => (er.rule.kind === "double" || er.rule.kind === "linear" ? range : undefined);
+
+/**
+ * Put the rep range the lifter just chose on these routines, in NextSet and in Hevy, as one change per
+ * routine that Undo can take back. It's their own choice, so it doesn't wait for "Ask me first".
+ * A routine Hevy wouldn't take keeps its old range in both places.
+ */
+export async function applyRange(userId: string, pick: PickRange, routineIds: string[], client = new HevyClient(userId), opts: { justRead?: Routine[]; was?: Record<string, RuleConfig> } = {}): Promise<{ written: string[]; failed: string[]; lifts: number }> {
+  const out = { written: [] as string[], failed: [] as string[], lifts: 0 };
+  const user = await getUser(userId);
+  const all = await getRules(userId);
+  if (!user) return out;
+  await pool(routineIds, 4, async (id) => {
+    const managed = all.routines[id];
+    if (!managed) return;
+    try {
+      const routine = opts.justRead?.find((r) => r.id === id) ?? (await client.getRoutine(id));
+      const filled = await buildRoutineRules(client, routine, managed, user.units, user.repRange);
+      const { items, rules } = planRange(routine, filled, pick, opts.was);
+      const lifts = new Set([...Object.keys(rules), ...items.map((i) => exerciseKey(i.index, i.templateId))]).size;
+      if (!items.length) {
+        // Hevy already shows this range: only the rules need to know.
+        if (lifts) await saveRuleState(userId, id, filled, routine.title, [], rules);
+        out.lifts += lifts;
+        return;
+      }
+      const chosen = [...new Set(items.map((i) => /^You chose (\S+) reps/.exec(i.reason)![1]))];
+      const change: ChangeRecord = {
+        id: newChangeId(),
+        userId,
+        workoutId: `range_${id}_${Date.now()}`,
+        workoutTitle: `${plainTitle(routine.title)}: ${chosen.length === 1 ? `${chosen[0]} reps` : "new rep ranges"} on ${items.length === 1 ? items[0].title : `${items.length} lifts`}`,
+        routineId: id,
+        routineTitle: plainTitle(routine.title),
+        createdAt: new Date().toISOString(),
+        status: "applying",
+        kind: "range",
+        rules,
+        items,
+        edits: items.map((i) => editFor(routine, i)),
+      };
+      await saveVersion(userId, change.id, routine);
+      await saveChange(change);
+      try {
+        // Second go reads the routine again, so a write that did land (but timed out) isn't done twice.
+        await resumeApplying(userId, change.id, client, routine).catch(() => resumeApplying(userId, change.id, client));
+      } catch (e) {
+        await saveChange({ ...change, status: "error", error: "not written" });
+        throw e;
+      }
+      out.written.push(id);
+      out.lifts += lifts;
+    } catch (e) {
+      console.error("rep range", id, e);
+      out.failed.push(id);
+    }
+  });
+  return out;
 }

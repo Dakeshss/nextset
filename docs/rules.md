@@ -146,6 +146,15 @@ Type a few plain words in an exercise's note during your workout. NextSet reads 
 
 It's a fixed list of phrases, not AI, so the same words always do the same thing. "No pain" and "didn't hurt" are understood as the opposite, and notes that were already on the exercise are ignored. If a note says two things, the more careful one wins. The full list is in [`lib/replies.ts`](../lib/replies.ts).
 
+## Choosing your rep range
+
+When you set up, NextSet can keep the reps in your routines or use one range for every weighted lift: 4-6, 6-8, 8-12, 12-15 or your own. The range goes on every working set in Hevy, the weight stays the same, and each lift moves to double progression in that range. Your lifts change only in the routines you just ticked.
+
+- **Left alone:** warm-ups, drop sets, bodyweight and timed exercises, and lifts on GZCLP, RPE or top set, which have their own reps.
+- **Later:** Settings changes the range for all your lifts, and a routine's Rules page changes it for one. Both reach Hevy straight away and can be undone from Home.
+- **If Hevy doesn't answer:** the routine keeps its old reps in both places, so the two never disagree.
+- **More reps than before?** You start at the same weight. Type "too heavy" in the note to go down a step next time; two sessions below the range drop it 10% as usual.
+
 ## When a lift is stuck
 
 A lift counts as stuck when three sessions in a row bring no better estimated 1RM **and** no more total reps at that weight. (12, 10, 9 then 12, 12, 10 has the same best set, but it's progress.) NextSet then says so in the Hevy note, where typing "deload" drops it back, and on its home page offers three choices:

@@ -37,7 +37,8 @@ export default async function RoutineRulesPage({ params, searchParams }: { param
         Back to Home
       </Link>
       <h1>{rr.title}</h1>
-      {sp.saved && <div className="notice ok">Saved. The new rules apply from your next workout.</div>}
+      {sp.saved && <div className="notice ok">Saved. {sp.reps === "written" ? "The new reps are in your Hevy routine, ready for your next workout." : "The new rules apply from your next workout."}</div>}
+      {sp.reps === "failed" && <div className="notice err">Hevy didn&apos;t take the new rep range, so those lifts keep the rule they had. Everything else is saved. Try again in a minute.</div>}
       <p className="muted">
         Increments and rounding are in {u}. Each exercise shows only the settings its rule uses.
       </p>

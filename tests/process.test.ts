@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HevyClient } from "../lib/hevy";
-import { answerStuck, approveChange, buildRoutineRules, easeBackIn, previewRoutine, processWorkout, redoChange, refreshRoutines, setRoutineStatus, syncUser, undoChange } from "../lib/process";
+import { answerStuck, applyRange, approveChange, buildRoutineRules, easeBackIn, previewRoutine, processWorkout, redoChange, refreshRoutines, sameRange, setRoutineStatus, syncUser, undoChange } from "../lib/process";
+import { guessRule, readRange } from "../lib/rules/guess";
 import { getRules, listChanges, MemoryKV, saveUser, setKV, updateRules, type UserRecord, getKV, keys } from "../lib/store";
 import type { ExerciseTemplate, Routine, Workout } from "../lib/types";
 
@@ -761,5 +762,132 @@ describe("a stuck lift", () => {
     const puts = hevy.puts.length;
     await answerStuck("U1", "R1", "0:BENCH", "keep", client());
     expect(hevy.puts).toHaveLength(puts);
+  });
+});
+
+describe("choosing a rep range", () => {
+  const heavy = sameRange({ min: 6, max: 8 });
+  const rule = async (k: string) => (await getRules("U1")).routines.R1.exercises[k].rule;
+  const ready = async () => {
+    await manage();
+    await updateRules("U1", (r) => void (r.routines.R1.enabled = true));
+  };
+
+  it("puts it on every weighted lift, in NextSet and in Hevy, and leaves the rest alone", async () => {
+    await ready();
+    const r = await applyRange("U1", heavy, ["R1"], client());
+    expect(r).toEqual({ written: ["R1"], failed: [], lifts: 2 });
+    expect(hevy.puts).toHaveLength(1);
+    const now = hevy.routines.get("R1")!;
+    expect(now.title).toBe("Full body A 🟢");
+    expect(now.exercises[0].sets[0]).toMatchObject({ type: "warmup", weight_kg: 40, reps: 8 });
+    for (const s of now.exercises[0].sets.slice(1)) expect(s).toMatchObject({ weight_kg: 60, rep_range: { start: 6, end: 8 } });
+    for (const s of now.exercises[1].sets) expect(s).toMatchObject({ weight_kg: 100, rep_range: { start: 6, end: 8 } });
+    expect(now.exercises[2]).toMatchObject({ sets: [{ duration_seconds: 60 }] });
+    expect(await rule("0:BENCH")).toMatchObject({ kind: "double", repMin: 6, repMax: 8 });
+    expect(await rule("1:SQUAT")).toMatchObject({ kind: "double", repMin: 6, repMax: 8 });
+    expect((await rule("2:PLANK")).kind).toBe("hold");
+    const [c] = await listChanges("U1", 1);
+    expect(c).toMatchObject({ kind: "range", status: "applied", workoutTitle: "Full body A: 6-8 reps on 2 lifts" });
+    // Elbow and tempo cues stay, and the note says why.
+    expect(now.exercises[0].pinned_notes!.map((n) => n.content)).toEqual(["Elbows tucked", "Slow eccentric", "NextSet: You chose 6-8 reps. Same weight as before; it goes up once every set reaches 8."]);
+  });
+
+  it("the next workout is judged by the new range", async () => {
+    await ready();
+    await applyRange("U1", heavy, ["R1"], client());
+    hevy.workouts.set("W1", workout("W1", [8, 8, 8], [6, 6, 6, 6, 6]));
+    await processWorkout("U1", "W1", client());
+    const now = hevy.routines.get("R1")!;
+    expect(now.exercises[0].sets.at(-1)!.weight_kg).toBe(62.5);
+    expect(now.exercises[1].sets.at(-1)!.weight_kg).toBe(100);
+  });
+
+  it("undo puts the reps, notes and rules back", async () => {
+    await ready();
+    const before = hevy.routines.get("R1")!;
+    const rules = [await rule("0:BENCH"), await rule("1:SQUAT")];
+    await applyRange("U1", heavy, ["R1"], client());
+    await undoChange("U1", (await listChanges("U1", 1))[0].id, client());
+    const now = hevy.routines.get("R1")!;
+    now.exercises.forEach((e, i) => expect(e.sets.map((s) => [s.weight_kg, s.reps, s.rep_range?.start, s.rep_range?.end])).toEqual(before.exercises[i].sets.map((s) => [s.weight_kg ?? null, s.reps ?? null, s.rep_range?.start, s.rep_range?.end])));
+    expect(now.exercises[0].pinned_notes!.map((n) => n.content)).toEqual(["Elbows tucked", "Slow eccentric"]);
+    expect([await rule("0:BENCH"), await rule("1:SQUAT")]).toEqual(rules);
+  });
+
+  it("changes nothing anywhere when Hevy won't take it, and picks up a write that did land", async () => {
+    await ready();
+    const rules = await rule("0:BENCH");
+    const put = hevy.putRoutine.bind(hevy);
+    hevy.putRoutine = async () => {
+      throw new Error("503");
+    };
+    expect(await applyRange("U1", heavy, ["R1"], client())).toEqual({ written: [], failed: ["R1"], lifts: 0 });
+    expect(await rule("0:BENCH")).toEqual(rules);
+    expect((await listChanges("U1", 1))[0].status).toBe("error");
+    hevy.putRoutine = put;
+    hevy.crash = "after";
+    expect((await applyRange("U1", heavy, ["R1"], client())).written).toEqual(["R1"]);
+    expect(hevy.puts).toHaveLength(1);
+    expect((await rule("0:BENCH")).repMax).toBe(8);
+  });
+
+  it("choosing the range a routine already has writes nothing", async () => {
+    await ready();
+    await applyRange("U1", heavy, ["R1"], client());
+    expect(await applyRange("U1", heavy, ["R1"], client())).toEqual({ written: [], failed: [], lifts: 0 });
+    expect(hevy.puts).toHaveLength(1);
+  });
+
+  it("leaves bodyweight lifts and programs with their own reps alone", async () => {
+    await ready();
+    hevy.templates.PULLUP = { id: "PULLUP", title: "Pull Up", type: "weight_reps", equipment: "none", primary_muscle_group: "lats" };
+    const r = hevy.routines.get("R1")!;
+    r.exercises[2] = { ...r.exercises[2], title: "Pull Up", exercise_template_id: "PULLUP", sets: [{ type: "normal", weight_kg: null, reps: 8 }] };
+    await updateRules("U1", (x) => void (x.routines.R1.exercises["1:SQUAT"].rule = { ...x.routines.R1.exercises["1:SQUAT"].rule, kind: "gzclp", tier: "T1" }));
+    expect((await applyRange("U1", heavy, ["R1"], client())).lifts).toBe(1);
+    const now = hevy.routines.get("R1")!;
+    expect(now.exercises[1].sets[0]).toMatchObject({ weight_kg: 100, reps: 5 });
+    expect(now.exercises[1].sets[0].rep_range).toBeUndefined();
+    expect(now.exercises[2].sets[0]).toMatchObject({ reps: 8 });
+    expect(now.exercises[2].sets[0].rep_range).toBeUndefined();
+  });
+
+  it("weights waiting for approval still go in, with the new range", async () => {
+    await saveUser(user({ askFirst: true }));
+    await ready();
+    hevy.workouts.set("W1", workout("W1", [12, 12, 12], [5, 5, 5, 5, 5]));
+    await processWorkout("U1", "W1", client());
+    const waiting = (await listChanges("U1", 1))[0];
+    expect(waiting.status).toBe("pending");
+    await applyRange("U1", heavy, ["R1"], client());
+    expect(hevy.routines.get("R1")!.title).toBe("Full body A 🟡");
+    expect(hevy.routines.get("R1")!.exercises[0].sets.at(-1)).toMatchObject({ weight_kg: 60, rep_range: { start: 6, end: 8 } });
+    await approveChange("U1", waiting.id, client());
+    const now = hevy.routines.get("R1")!;
+    expect(now.title).toBe("Full body A 🟢");
+    expect(now.exercises[0].sets.at(-1)).toMatchObject({ weight_kg: 62.5, rep_range: { start: 6, end: 8 } });
+  });
+
+  it("a jump to many more reps says what to do if the weight is too much", async () => {
+    await ready();
+    await applyRange("U1", sameRange({ min: 12, max: 15 }), ["R1"], client());
+    const notes = hevy.routines.get("R1")!.exercises.map((e) => e.pinned_notes?.at(-1)?.content ?? "");
+    expect(notes[0]).not.toContain("too heavy"); // 12 was already in reach
+    expect(notes[1]).toContain("If 12 is too many, type “too heavy” here.");
+  });
+
+  it("reads the picker", () => {
+    expect(readRange("6-8", null, null)).toEqual({ min: 6, max: 8 });
+    expect(readRange("own", "9", "5")).toEqual({ min: 5, max: 9 });
+    expect(readRange("own", "5", "5")).toEqual({ min: 5, max: 5 });
+    for (const bad of [["routine", "", ""], [null, null, null], ["own", "", "8"], ["own", "0", "8"], ["own", "5", "99"], ["1-900", "", ""], ["__proto__", "", ""]]) expect(readRange(bad[0], bad[1], bad[2])).toBeUndefined();
+  });
+
+  it("a lift with no reps in Hevy starts on the chosen range; fixed reps stay fixed", () => {
+    const ex = (reps: number | null) => ({ ...routine().exercises[1], sets: [{ type: "normal", weight_kg: 50, reps }] });
+    expect(guessRule(ex(null), undefined, "kg", { min: 6, max: 8 })).toMatchObject({ kind: "double", repMin: 6, repMax: 8 });
+    expect(guessRule(ex(null), undefined, "kg")).toMatchObject({ kind: "double", repMin: 8, repMax: 12 });
+    expect(guessRule(ex(5), undefined, "kg", { min: 6, max: 8 })).toMatchObject({ kind: "linear", targetReps: 5 });
   });
 });

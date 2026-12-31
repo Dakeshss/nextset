@@ -1,4 +1,5 @@
 import { saveSetup } from "@/app/actions";
+import RangePicker from "@/app/components/RangePicker";
 import Submit from "@/app/components/Submit";
 import { HevyClient } from "@/lib/hevy";
 import { plainTitle } from "@/lib/routine";
@@ -57,13 +58,24 @@ export default async function Setup({ searchParams }: { searchParams: Promise<Re
             </label>
           ))}
         </div>
+        <div className="card stack">
+          <div>
+            <h2>Reps</h2>
+            <p className="muted small" style={{ margin: 0 }}>
+              {user.setupDone
+                ? "For routines you add now. To change the ones you already have, use Settings."
+                : "Pick a range and NextSet puts it on every weighted lift in the routines you ticked, here and in Hevy. Weights stay the same. You can undo it, or change any lift later."}
+            </p>
+          </div>
+          <RangePicker value={user.repRange} />
+        </div>
         <div className="card">
           <label className="check">
             <input type="checkbox" className="switch" name="askFirst" defaultChecked={user.askFirst} />
             <span>
               Ask me first
               <span className="muted small" style={{ display: "block" }}>
-                Nothing changes in Hevy until you approve it here.
+                New weights wait here until you approve them.
               </span>
             </span>
           </label>

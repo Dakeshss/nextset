@@ -94,6 +94,12 @@ export interface ExerciseHistoryEntry {
 
 export type Units = "kg" | "lb";
 
+/** The reps a lifter wants to work in, e.g. 6 to 8. */
+export interface RepGoal {
+  min: number;
+  max: number;
+}
+
 export type RuleKind = "double" | "linear" | "rpe" | "topset" | "gzclp" | "hold";
 
 export interface RuleConfig {

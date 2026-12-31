@@ -95,6 +95,12 @@ describe("comebacks and redone sessions in the numbers", () => {
     expect(ex.currentKg).toBe(57.5);
     expect(ex.sessions.map((x) => x.outcome)).toEqual(["hit", "break"]);
   });
+  it("choosing a rep range isn't a session or a break", () => {
+    const chose = { ...rec("2", "2026-12-20", [{ ...item(62.5, 62.5), changed: true, after: [{ type: "normal", weight_kg: 62.5, reps: 6, rep_range: { start: 6, end: 8 } }] }]), kind: "range" as const, workoutId: "range_x" };
+    const s = summarize([rec("1", "2026-12-01", [item(60, 62.5)]), chose]);
+    expect([s.exercises[0].total, s.workouts, s.sessions, s.exercises[0].currentKg]).toEqual([1, 1, 1, 62.5]);
+    expect(s.exercises[0].sessions.map((x) => x.outcome)).toEqual(["hit"]);
+  });
   it("counts a redone session once", () => {
     const s = summarize([{ ...rec("1", "2026-12-01", [item(60, 60)], "rejected"), error: "redone" }, rec("2", "2026-12-01T01:00", [item(60, 62.5)])]);
     expect(s.sessions).toBe(1);

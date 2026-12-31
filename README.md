@@ -64,7 +64,8 @@ In NextSet: open a routine's **Rules**, find the exercise, press **Photograph th
 3. **Talk to it:** type “too heavy” in an exercise's note during the workout and see what comes back.
 4. **Left and right:** put the same exercise in a routine twice and log different reps on each.
 5. **Show it a machine:** on a routine's Rules page, press “Photograph the stack”. It then moves between the weights on that machine.
-6. **Put it on your phone:** add NextSet to your home screen and it opens like an app.
+6. **Pick your reps:** in Settings, choose 6-8, turn on “Change the lifts I already have too”, and open the routine in Hevy. Undo it from Home.
+7. **Put it on your phone:** add NextSet to your home screen and it opens like an app.
 
 ## The rules
 
@@ -77,12 +78,12 @@ In NextSet: open a routine's **Rules**, find the exercise, press **Photograph th
 | GZCLP | the stage passes | the stage fails: next stage; after the last stage, reset at 85% |
 | Hold | never | never |
 
-Double progression defaults to 8-12 reps. Weights round to 2.5 kg or 5 lb on barbells and 2 kg on dumbbells, all adjustable, in kg or lb.
+Double progression defaults to 8-12 reps. Prefer to train heavier or lighter? Pick 4-6, 6-8, 8-12, 12-15 or your own range when you set up, or later in Settings, and NextSet puts it on every weighted lift, in Hevy too, with one Undo per routine. Weights round to 2.5 kg or 5 lb on barbells and 2 kg on dumbbells, all adjustable, in kg or lb.
 
 ## How it works
 
 1. **Connect** with Hevy OAuth. Scopes: `read-workout`, `modify-routine`, `read-exercise`.
-2. **Pick routines.** A rule is guessed for each exercise: a rep range becomes double progression, fixed reps become linear, and timed or bodyweight exercises are held.
+2. **Pick routines.** A rule is guessed for each exercise: a rep range becomes double progression, fixed reps become linear, and timed or bodyweight exercises are held. Or choose one rep range for all your weighted lifts.
 3. **Save a workout.** Hevy POSTs `workout.created` to `/api/webhook`. NextSet checks the signature, answers straight away and does the work in the background.
 4. **The routine is updated.** The rules engine ([`lib/rules/engine.ts`](lib/rules/engine.ts), pure functions, no AI) works out the next session. NextSet saves a snapshot for undo, then writes the routine.
 
@@ -90,8 +91,8 @@ If a webhook doesn't arrive, opening NextSet or the hourly check picks the worko
 
 ## Engineering
 
-- **217 unit tests**: every rule in kg and lb, replies typed in Hevy, crashes before and after the Hevy write, duplicate webhooks, token refresh races, undo, redo, left/right pairs and reading weight stacks.
-- **109 browser checks** in six scripts ([`scripts/`](scripts)) that run the whole flow against a mock Hevy: connecting, workouts, replies, stuck lifts, comebacks, approvals, undo, export, reading a weight stack photo, the demo and the landing page.
+- **227 unit tests**: every rule in kg and lb, replies typed in Hevy, crashes before and after the Hevy write, duplicate webhooks, token refresh races, undo, redo, left/right pairs and reading weight stacks.
+- **125 browser checks** in seven scripts ([`scripts/`](scripts)) that run the whole flow against a mock Hevy: connecting, workouts, replies, stuck lifts, comebacks, approvals, undo, choosing a rep range, export, reading a weight stack photo, the demo and the landing page.
 - **Accessible:** no WCAG A or AA problems found by axe on any page, and the animations switch off with your phone's reduced-motion setting.
 - **Fast pages:** Home shows in 0.1 s and checks Hevy behind the page, instead of making you wait 4.6 s for it. Setting up ten routines takes 2 to 3 s instead of 26 ([`bench/speed.ts`](bench/speed.ts), simulated delays). The landing page and demo are plain files on a CDN.
 - **Hard to lose a workout:** the place NextSet has checked up to only moves on once every workout before it is dealt with, and a write cut off part-way is finished later, once. [Tests](tests/audit.test.ts)
@@ -118,7 +119,7 @@ npm start
 # open http://localhost:3000, connect, pick "Push A", then save a workout:
 curl "http://localhost:4010/_fire?w=W1"
 # or, on a freshly started mock and app, run the browser checks:
-npm i --no-save puppeteer-core && node scripts/e2e.mjs   # or e2e-replies, e2e-demo, e2e-landing
+npm i --no-save puppeteer-core && node scripts/e2e.mjs   # or e2e-replies, e2e-range, e2e-demo, e2e-landing
 ```
 
 ## Deploy your own
