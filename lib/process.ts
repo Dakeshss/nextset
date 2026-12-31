@@ -7,10 +7,11 @@ import { loadText, usesStandardBar } from "./loading";
 import { pool } from "./pool";
 import { ourNotes, replyFor, standingNotes } from "./replies";
 import { guessRule, rangeText } from "./rules/guess";
+import { logWorkouts } from "./liftlog";
 import { isStalled } from "./rules/stall";
 import { autoSides, evenOutSides, resolveSide, SIDE_LABEL } from "./sides";
 import { scaleWarmups } from "./warmups";
-import { getChange, getKV, getRules, getUser, getVersion, HISTORY_CAP, keys, listChanges, patchUser, saveChange, saveVersion, updateRules, type ChangeItem, type ChangeRecord, type ExerciseRule, type RoutineRules, type UserRecord } from "./store";
+import { getChange, getKV, getLifts, getRules, getUser, getVersion, HISTORY_CAP, keys, listChanges, patchUser, saveChange, saveVersion, updateRules, type ChangeItem, type ChangeRecord, type ExerciseRule, type RoutineRules, type UserRecord } from "./store";
 import type { RepGoal, RoutineSet, Routine, RuleConfig, Workout } from "./types";
 import { fmt } from "./units";
 
@@ -88,6 +89,8 @@ export async function processWorkout(userId: string, workoutId: string, client =
     const user = await getUser(userId);
     if (!user) return finish({ status: "skipped", reason: "unknown user" });
     const workout = await client.getWorkout(workoutId);
+    // Add it to My lifts straight away. The next sync does it if this doesn't.
+    if (await getLifts(userId)) await logWorkouts(userId, client, [{ type: "updated", workout }]).catch((e) => console.error("lifts", userId, e));
     const routineId = workout.routine_id;
     if (!routineId) return finish({ status: "skipped", reason: "not started from a routine" });
     const rules = await getRules(userId);
@@ -558,6 +561,8 @@ export async function syncUser(userId: string, client = new HevyClient(userId)):
   const since = user.lastSyncAt ? new Date(Math.max(Date.parse(user.connectedAt), Date.parse(user.lastSyncAt) - OVERLAP_MS)).toISOString() : user.connectedAt;
   const startedAt = new Date().toISOString();
   const events = await client.workoutEventsSince(since);
+  // My lifts counts every workout, from a routine or not. If that fails, look at the same stretch again next time.
+  const logged = await logWorkouts(userId, client, events).catch((e) => (console.error("lifts", userId, e), null));
   const fresh = events
     .map((e) => e.workout)
     .filter((w): w is NonNullable<typeof w> => !!w && !!w.id && !!w.routine_id)
@@ -580,9 +585,9 @@ export async function syncUser(userId: string, client = new HevyClient(userId)):
   // The newest workout of any kind, so a break is measured from real training, not just managed routines.
   const ended = Math.max(0, ...events.map((e) => workoutTime(e.workout)));
   const known = Date.parse(user.lastWorkoutAt ?? "") || 0;
-  await patchUser(userId, { ...(waiting.size ? {} : { lastSyncAt: startedAt }), ...(ended > known ? { lastWorkoutAt: new Date(ended).toISOString() } : {}) });
+  await patchUser(userId, { ...(waiting.size || logged === null ? {} : { lastSyncAt: startedAt }), ...(ended > known ? { lastWorkoutAt: new Date(ended).toISOString() } : {}) });
   const eased = await easeBackIn(userId, client).catch((e) => (console.error("comeback", userId, e), { eased: 0 }));
-  return { processed, changed: processed + repaired + eased.eased > 0 };
+  return { processed, changed: processed + repaired + eased.eased > 0 || logged === true };
 }
 
 /** Finish writes that were cut off part-way (a timeout, a restart), so nothing sits at "Updating Hevy" for good. */

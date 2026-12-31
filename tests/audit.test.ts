@@ -40,6 +40,9 @@ class Hevy {
   async exerciseHistory() { return []; }
   async latestWorkout() { return [...this.workouts.values()].at(-1) ?? null; }
   async listRoutines() { return [...this.routines.values()].map((r) => structuredClone(r)); }
+  async recentWorkouts() {
+    return [];
+  }
   async workoutEventsSince(since: string) {
     this.since.push(since);
     return [...this.workouts.values()].filter((w: any) => w.created_at >= since).map((workout) => ({ type: "updated", workout })).reverse();

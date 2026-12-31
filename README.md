@@ -23,7 +23,7 @@ Most progression tools tell you what to lift. You still have to put it into Hevy
 | **If something hurt** | You remember, hopefully | Open the app and tell it | **Type “hurt” on the exercise in Hevy** |
 | **If you disagree** | Edit it back | Ignore it | **Undo in one tap, or approve changes first** |
 
-## Seven reasons to pick NextSet
+## Eight reasons to pick NextSet
 
 **1. You can answer it from inside Hevy.** Type “too heavy”, “shoulder hurt” or “slept badly” on the exercise while you train. NextSet reads it when you save, acts on it and writes back. A fixed list of phrases, no AI. [What each one does](docs/rules.md#answering-from-inside-hevy)
 
@@ -38,6 +38,8 @@ Most progression tools tell you what to lift. You still have to put it into Hevy
 **6. It knows life happens.** After two weeks away, your weights drop a little before your first session back, then climb in bigger steps to where you were. One session far below your last counts as an off day, not a miss. Repeated misses trigger a deload, and a lift that's really stuck gets [three ways out](docs/rules.md#when-a-lift-is-stuck).
 
 **7. It's careful with your routines.** Preview before anything is written, undo afterwards, or approve every change first. Your notes, supersets, rest times and folders stay as they are. A guard refuses jumps that look like a typo, and an interrupted run never raises a weight twice. Download or delete everything it stores, any time. [Tests](tests/process.test.ts)
+
+**8. It works without routines too.** Plenty of people build the workout as they go. My lifts reads your recent workouts when you connect and shows the next target for every exercise you log, in the rep range you already train it in. No setup, and nothing in Hevy is touched. [How it decides](docs/rules.md#lifts-without-a-routine) · [Tests](tests/lifts.test.ts)
 
 ## See it
 
@@ -55,6 +57,10 @@ Most progression tools tell you what to lift. You still have to put it into Hevy
 
 In NextSet: open a routine's **Rules**, find the exercise, press **Photograph the stack**, check the numbers, **Use these**, **Save rules**. No machine nearby? Any photo of a weight stack works, and you can try it on the [landing page](https://nextset-hevy.netlify.app/) without an account.
 
+**No routine? My lifts has the next target for everything you log**
+
+![My lifts: each exercise with its next weight, and one opened to show why, the plates to load and the last sessions](docs/screenshots/6-lifts.png)
+
 <sub>Screenshots use example data.</sub>
 
 ## Test it yourself
@@ -65,7 +71,8 @@ In NextSet: open a routine's **Rules**, find the exercise, press **Photograph th
 4. **Left and right:** put the same exercise in a routine twice and log different reps on each.
 5. **Show it a machine:** on a routine's Rules page, press “Photograph the stack”. It then moves between the weights on that machine.
 6. **Pick your reps:** in Settings, choose 6-8, turn on “Change the lifts I already have too”, and open the routine in Hevy. Undo it from Home.
-7. **Put it on your phone:** add NextSet to your home screen and it opens like an app.
+7. **Skip routines:** log any workout in Hevy without one, then open Lifts. The next target for each exercise is there.
+8. **Put it on your phone:** add NextSet to your home screen and it opens like an app.
 
 ## The rules
 
@@ -83,7 +90,7 @@ Double progression defaults to 8-12 reps. Prefer to train heavier or lighter? Pi
 ## How it works
 
 1. **Connect** with Hevy OAuth. Scopes: `read-workout`, `modify-routine`, `read-exercise`.
-2. **Pick routines.** A rule is guessed for each exercise: a rep range becomes double progression, fixed reps become linear, and timed or bodyweight exercises are held. Or choose one rep range for all your weighted lifts.
+2. **Pick routines.** A rule is guessed for each exercise: a rep range becomes double progression, fixed reps become linear, and timed or bodyweight exercises are held. Or choose one rep range for all your weighted lifts. No routines? Leave them unticked and use My lifts.
 3. **Save a workout.** Hevy POSTs `workout.created` to `/api/webhook`. NextSet checks the signature, answers straight away and does the work in the background.
 4. **The routine is updated.** The rules engine ([`lib/rules/engine.ts`](lib/rules/engine.ts), pure functions, no AI) works out the next session. NextSet saves a snapshot for undo, then writes the routine.
 
@@ -91,8 +98,8 @@ If a webhook doesn't arrive, opening NextSet or the hourly check picks the worko
 
 ## Engineering
 
-- **227 unit tests**: every rule in kg and lb, replies typed in Hevy, crashes before and after the Hevy write, duplicate webhooks, token refresh races, undo, redo, left/right pairs and reading weight stacks.
-- **125 browser checks** in seven scripts ([`scripts/`](scripts)) that run the whole flow against a mock Hevy: connecting, workouts, replies, stuck lifts, comebacks, approvals, undo, choosing a rep range, export, reading a weight stack photo, the demo and the landing page.
+- **245 unit tests**: every rule in kg and lb, replies typed in Hevy, crashes before and after the Hevy write, duplicate webhooks, token refresh races, undo, redo, left/right pairs and reading weight stacks.
+- **145 browser checks** in eight scripts ([`scripts/`](scripts)) that run the whole flow against a mock Hevy: connecting, workouts, replies, stuck lifts, comebacks, approvals, undo, choosing a rep range, training without routines, export, reading a weight stack photo, the demo and the landing page.
 - **Accessible:** no WCAG A or AA problems found by axe on any page, and the animations switch off with your phone's reduced-motion setting.
 - **Fast pages:** Home shows in 0.1 s and checks Hevy behind the page, instead of making you wait 4.6 s for it. Setting up ten routines takes 2 to 3 s instead of 26 ([`bench/speed.ts`](bench/speed.ts), simulated delays). The landing page and demo are plain files on a CDN.
 - **Hard to lose a workout:** the place NextSet has checked up to only moves on once every workout before it is dealt with, and a write cut off part-way is finished later, once. [Tests](tests/audit.test.ts)
@@ -119,7 +126,7 @@ npm start
 # open http://localhost:3000, connect, pick "Push A", then save a workout:
 curl "http://localhost:4010/_fire?w=W1"
 # or, on a freshly started mock and app, run the browser checks:
-npm i --no-save puppeteer-core && node scripts/e2e.mjs   # or e2e-replies, e2e-range, e2e-demo, e2e-landing
+npm i --no-save puppeteer-core && node scripts/e2e.mjs   # or e2e-replies, e2e-range, e2e-lifts, e2e-demo, e2e-landing
 ```
 
 ## Deploy your own
@@ -133,7 +140,7 @@ npm i --no-save puppeteer-core && node scripts/e2e.mjs   # or e2e-replies, e2e-r
 
 ## Privacy
 
-NextSet stores your Hevy user ID, username and profile picture link, encrypted tokens, your settings, and a history of its changes with the sets behind them and routine snapshots for undo. Notes typed during a workout are read for a few phrases and not kept. It never sells or shares your data and never uses it to train AI. "Delete all my data" removes everything immediately. [Full privacy page](https://nextset-hevy.netlify.app/privacy)
+NextSet stores your Hevy user ID, username and profile picture link, encrypted tokens, your settings, a history of its changes with the sets behind them, routine snapshots for undo, and the exercises, weights and reps from your last 60 workouts for My lifts. Notes typed during a workout are read for a few phrases and not kept. It never sells or shares your data and never uses it to train AI. "Delete all my data" removes everything immediately. [Full privacy page](https://nextset-hevy.netlify.app/privacy)
 
 ## Licence
 

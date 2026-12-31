@@ -1,4 +1,5 @@
 import type { Reply } from "./replies";
+import type { LiftsRecord } from "./lifts";
 import type { RepGoal, RuleConfig, RuleState, RoutineSet, Units, Routine } from "./types";
 import type { ExerciseEdit } from "./routine";
 
@@ -69,7 +70,9 @@ class BlobsKV implements KV {
 let kv: KV | null = null;
 export function getKV(): KV {
   // Netlify Blobs everywhere except local runs that opt into memory storage.
-  if (!kv) kv = process.env.NEXTSET_MEMORY_KV === "1" ? new MemoryKV() : new BlobsKV();
+  // Next can load this file more than once in a server, so the in-memory one is shared between copies.
+  const shared = globalThis as { nextsetMemory?: KV };
+  if (!kv) kv = process.env.NEXTSET_MEMORY_KV === "1" ? (shared.nextsetMemory ??= new MemoryKV()) : new BlobsKV();
   return kv;
 }
 export function setKV(k: KV) {
@@ -206,6 +209,7 @@ export const keys = {
   template: (u: string, t: string) => `templates/${u}/${t}`,
   templates: (u: string) => `templates/${u}/`,
   history: (u: string) => `history/${u}`,
+  lifts: (u: string) => `lifts/${u}`,
 };
 
 /** Changes kept in the per-user history read by the dashboard and Progress page. */
@@ -271,6 +275,23 @@ export async function updateRules(userId: string, fn: (r: RulesRecord) => void):
     if (ok) return value;
   }
   throw new Error("Could not save rules after 5 tries");
+}
+
+export async function getLifts(userId: string): Promise<LiftsRecord | null> {
+  return (await getKV().get<LiftsRecord>(keys.lifts(userId)))?.value ?? null;
+}
+
+/** Change the workout log behind My lifts, with the same locking as the rules. */
+export async function updateLifts(userId: string, fn: (r: LiftsRecord) => void): Promise<LiftsRecord> {
+  const kvs = getKV();
+  for (let i = 0; i < 6; i++) {
+    const cur = await kvs.get<LiftsRecord>(keys.lifts(userId));
+    const value: LiftsRecord = cur ? structuredClone(cur.value) : { v: 1, workouts: [], info: {}, goals: {}, since: Date.now() };
+    fn(value);
+    if (cur && JSON.stringify(value) === JSON.stringify(cur.value)) return value;
+    if (await kvs.set(keys.lifts(userId), value, cur ? { onlyIfMatch: cur.etag } : { onlyIfNew: true })) return value;
+  }
+  throw new Error("Could not save the workout log");
 }
 
 /**
@@ -339,6 +360,7 @@ export async function deleteUserData(userId: string) {
     keys.user(userId),
     keys.rules(userId),
     keys.history(userId),
+    keys.lifts(userId),
     ...(await k.list(keys.changes(userId))),
     ...(await k.list(keys.versions(userId))),
     ...(await k.list(keys.templates(userId))),

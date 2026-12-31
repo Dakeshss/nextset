@@ -16,6 +16,7 @@ import "./landing.css";
 // ConnectButton and LandingNotice fill those parts in from the browser.
 
 const TAKES = [
+  ["Training without routines", "My lifts has your next target for every exercise you log, from the first minute, using the workouts already in Hevy."],
   ["Which plates to load", "“Load 20 + 1.25 a side” is right there in the note, for every barbell lift that moves."],
   ["Warm-ups that keep up", "When your working weight changes, the warm-up sets move with it."],
   ["Odd dumbbells", "It learns the sizes your gym has from your log, so 22 kg goes to 24, not to a 23 that isn't on the rack."],
@@ -219,6 +220,10 @@ export default function Home() {
               <p>No. NextSet uses Hevy&apos;s official connection for apps, which works on free accounts.</p>
             </details>
             <details>
+              <summary>Do I need to use routines?</summary>
+              <p>No. My lifts shows your next target for every exercise you log, however you built the workout. Hevy only lets apps fill in routines, so in a workout you make up as you go, you type the weight in yourself.</p>
+            </details>
+            <details>
               <summary>Will it mess up my routines?</summary>
               <p>It changes the weights and reps of your working sets, moves warm-ups with them, adds one note per exercise that starts with “NextSet:”, and puts a green dot after the routine&apos;s name. Supersets, rest times, folders and your own notes stay as they are. Every routine is saved first, so you can undo it.</p>
             </details>
@@ -229,7 +234,7 @@ export default function Home() {
             <details>
               <summary>What happens to my data?</summary>
               <p>
-                NextSet keeps your Hevy connection, your settings and a history of its own changes. It&apos;s never sold, shared or used to train AI, and one button deletes all of it. <Link href="/privacy">Read the details</Link>.
+                NextSet keeps your Hevy connection, your settings, a history of its own changes and the sets from your last 60 workouts. It&apos;s never sold, shared or used to train AI, and one button deletes all of it. <Link href="/privacy">Read the details</Link>.
               </p>
             </details>
           </div>

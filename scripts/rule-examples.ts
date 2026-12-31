@@ -216,6 +216,21 @@ When you set up, NextSet can keep the reps in your routines or use one range for
 - **More reps than before?** You start at the same weight. Type "too heavy" in the note to go down a step next time; two sessions below the range drop it 10% as usual.
 `);
 
+// ---- Without a routine ----
+parts.push(`## Lifts without a routine
+
+My lifts covers every exercise you log, however you built the workout. When you connect, it reads your last 60 workouts, so the targets are there straight away. It only reads: Hevy lets apps fill in routines, not a workout you make up as you go, so you type these weights in yourself.
+
+- **The rule:** double progression. Fill the rep range on every set, then add weight.
+- **The range:** one you set for that lift, else your range in Settings, else the one you've been training it in (sets of 5 count as 4-6, sets of 10 as 8-12).
+- **The sets that count:** the ones at the weight you used most. Ramp-up and back-off sets are left out of it.
+- **Misses:** only counted from the day you connect, or from when you change the range. Two sessions in a row below the range take 10% off.
+- **Left and right:** log an exercise twice in your workouts (or once each way for a "single arm" one) and each side gets its own target.
+- **Bodyweight lifts:** no weight to add, so it gives you last time's reps to beat.
+- **In a routine as well?** If you last did a lift from a routine NextSet looks after, My lifts shows that routine's target, so the two never disagree.
+- **Workouts you edit or delete in Hevy** are counted again as they are now.
+`);
+
 // ---- Stuck lifts ----
 parts.push(`## When a lift is stuck
 
