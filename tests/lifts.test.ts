@@ -162,6 +162,22 @@ describe("keeping the log up to date", () => {
     expect(l).toMatchObject({ to: 62.5, routine: { id: "R", title: "Push" } });
     expect(routine.exercises[0].sets[0].weight_kg).toBe(62.5);
   });
+  it("a pair in a routine is left and right from its first workout, and matches the routine", async () => {
+    routine.exercises = [routine.exercises[0], structuredClone(routine.exercises[0])];
+    const rr = await buildRoutineRules(client(), routine, undefined, "kg");
+    await updateRules("U", (r) => void (r.routines.R = { ...rr, enabled: true }));
+    await syncUser("U", client()); // before this, bench was only ever logged once per workout
+    const both = b("r1", 1, 60, [12, 12], "R");
+    both.exercises = [both.exercises[0], { ...both.exercises[0], sets: both.exercises[0].sets.map((s) => ({ ...s, reps: 12 })) }];
+    events = [{ type: "updated", workout: both }];
+    await syncUser("U", client());
+    const ls = myLifts((await getLifts("U"))!, await getRules("U"), await listChanges("U"), user);
+    expect(ls.map((l) => [l.side, l.to, l.routine?.title])).toEqual([["left", 62.5, "Push"], ["right", 62.5, "Push"]]);
+    expect(routine.exercises.map((e) => e.sets[0].weight_kg)).toEqual([62.5, 62.5]);
+    // Told that it isn't a pair: one lift again.
+    await updateRules("U", (r) => Object.values(r.routines.R.exercises).forEach((e) => (e.side = "none")));
+    expect(myLifts((await getLifts("U"))!, await getRules("U"), [], user)).toHaveLength(1);
+  });
   it("if the log can't be saved, the same workouts are looked at again next time", async () => {
     await syncUser("U", client());
     const before = (await getUser("U"))!.lastSyncAt;

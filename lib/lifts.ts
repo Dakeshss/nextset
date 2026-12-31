@@ -5,7 +5,7 @@ import type { Reply } from "./replies";
 import { breakLength, breakPct, daysBetween } from "./rules/comeback";
 import { ease, progress } from "./rules/engine";
 import { isProgressable, STANDARD_RANGE } from "./rules/guess";
-import { evenOutSides, type Side } from "./sides";
+import { autoSides, evenOutSides, resolveSide, type Side } from "./sides";
 import type { ChangeItem, ChangeRecord, RulesRecord, UserRecord } from "./store";
 import type { RepGoal, RoutineExercise, RuleConfig, RuleState, Units, WorkoutExercise } from "./types";
 import { defaultIncrement, toUnit } from "./units";
@@ -136,6 +136,14 @@ function replay(sessions: Session[], t: string, title: string, rule: RuleConfig,
 const topKg = (sets: Array<{ weight_kg?: number | null }>) => Math.max(0, ...sets.map((s) => s.weight_kg ?? 0));
 const ONE_SIDED = /\b(single|one)[ -]?(arm|leg|side)|unilateral\b/i;
 
+/** Is this exercise a left and right pair in any of their routines? The same test the routines use. */
+const inPairs = (rules: RulesRecord, t: string) =>
+  Object.values(rules.routines).some((r) => {
+    const all = Object.values(r.exercises).sort((a, b) => a.index - b.index);
+    const auto = autoSides(all.map((e) => ({ exercise_template_id: e.templateId })));
+    return all.some((e, i) => e.templateId === t && resolveSide({ side: e.side, index: i }, auto));
+  });
+
 /** Next targets for everything in the log, most recently trained first. Pure, so the demo uses it too. */
 export function myLifts(rec: LiftsRecord, rules: RulesRecord, history: ChangeRecord[], user: Lifter, now = Date.now()): MyLift[] {
   const { units } = user;
@@ -159,8 +167,8 @@ export function myLifts(rec: LiftsRecord, rules: RulesRecord, history: ChangeRec
   for (const [t, seen] of byLift) {
     const title = seen[0].entries[0].title;
     const managed = Object.values(rules.routines).flatMap((r) => Object.values(r.exercises).filter((e) => e.templateId === t));
-    // Twice in one workout means left and right when the name says so, or when they always do it.
-    const twice = seen[0].entries.length === 2 && (ONE_SIDED.test(title) || seen[1]?.entries.length === 2 || managed.some((e) => e.side === "left" || e.side === "right"));
+    // Twice in one workout means left and right when the name says so, when a routine has it that way, or when they always do it.
+    const twice = seen[0].entries.length === 2 && (ONE_SIDED.test(title) || seen[1]?.entries.length === 2 || inPairs(rules, t));
     const sides: Array<Side | undefined> = twice ? ["left", "right"] : [undefined];
     const mine = rec.goals[t];
     const goal = mine?.own ? { min: mine.min, max: mine.max, from: "own" as const } : user.repRange ? { ...user.repRange, from: "default" as const } : { ...(mine ?? habit(seen.map((s) => s.entries[0].sets))), from: "habit" as const };
