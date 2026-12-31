@@ -205,6 +205,28 @@ It's a fixed list of phrases, not AI, so the same words always do the same thing
 `);
 }
 
+// ---- Uneven workouts ----
+{
+  const six = [6, 8] as [number, number];
+  const mixed = (kgs: number[]): RoutineExercise => ({ exercise_template_id: "X", sets: kgs.flatMap((k) => sets(1, k, null, six)) });
+  const did = (...s: Array<[number, number]>) => ({ exercise_template_id: "X", sets: s.map(([weight_kg, reps]) => ({ type: "normal", weight_kg, reps })) });
+  const rule: RuleConfig = { kind: "double", increment: 2.5, roundStep: 2.5, repMin: 6, repMax: 8 };
+  const row = (name: string, plan: number[], s: Array<[number, number]>) => {
+    const r = progress(mixed(plan), did(...s), rule, {}, "kg");
+    return `| ${name} | ${plan.join(", ")} kg | ${s.map(([k, n]) => `${k} × ${n}`).join(", ")} | ${r.reason} | ${r.sets.map((x) => x.weight_kg).join(", ")} kg |`;
+  };
+  parts.push(`## Lighter sets, and sets you leave out
+
+If your routine has a lighter last set, it stays the lighter one: NextSet moves it in step with the main sets instead of making them all the same. Leaving a set out isn't a miss, but the weight only goes up once you do them all. Examples in 6-8 reps, +2.5 kg.
+
+| | Planned | You log | NextSet's note | Next session |
+| --- | --- | --- | --- | --- |
+${row("Lighter last set", [80, 80, 72.5], [[80, 8], [80, 6], [72.5, 6]])}
+${row("All sets full", [80, 80, 72.5], [[80, 8], [80, 8], [72.5, 8]])}
+${row("One set left out", [50, 50, 50], [[50, 9], [50, 9]])}
+`);
+}
+
 // ---- Choosing a rep range ----
 parts.push(`## Choosing your rep range
 

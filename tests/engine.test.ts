@@ -3,7 +3,7 @@ import { ease, progress } from "../lib/rules/engine";
 import { breakLength, breakPct } from "../lib/rules/comeback";
 import { guessRule } from "../lib/rules/guess";
 import { isStalled, e1rm } from "../lib/rules/stall";
-import type { RoutineExercise, RuleConfig, WorkoutExercise } from "../lib/types";
+import type { RoutineExercise, RoutineSet, RuleConfig, WorkoutExercise } from "../lib/types";
 import { KG_PER_LB, roundKg, fmt, defaultIncrement } from "../lib/units";
 
 const T = "79D0BB3A"; // bench press template id
@@ -45,10 +45,12 @@ describe("double progression", () => {
     expect(second.state.fails).toBe(0);
   });
 
-  it("treats a skipped set as a miss, not a success", () => {
-    const r = progress(routineEx(range(60, 3)), done([[60, 12], [60, 12]]), dbl, {}, "kg");
-    expect(working(r.sets)[0].weight_kg).toBe(60);
-    expect(r.state.fails).toBe(1);
+  it("a set left out isn't a success or a miss", () => {
+    const r = progress(routineEx(range(60, 3)), done([[60, 12], [60, 12]]), dbl, { fails: 1 }, "kg");
+    expect(r.sets[0].weight_kg).toBe(60);
+    expect(r.state.fails).toBe(0);
+    expect(r.reason).toContain("That's 2 of 3 sets");
+    expect(r.reason).not.toContain("Below");
   });
 
   it("follows the weight actually lifted when it differs from the plan", () => {
@@ -379,5 +381,57 @@ describe("break lengths", () => {
     expect([0, 13, 14, 27, 28, 55, 56, 111, 112, 400].map(breakPct)).toEqual([null, null, 0.05, 0.05, 0.1, 0.1, 0.2, 0.2, 0.3, 0.3]);
     expect(breakLength(16)).toBe("16 days");
     expect(breakLength(30)).toBe("4 weeks");
+  });
+});
+
+describe("sets at different weights (a real Upper workout, 31 Dec)", () => {
+  const six: RuleConfig = { kind: "double", increment: 2.5, roundStep: 2.5, repMin: 6, repMax: 8 };
+  const plan = (kgs: number[]): RoutineExercise => ({ exercise_template_id: "X", sets: kgs.map((weight_kg) => ({ type: "normal", weight_kg, reps: 6, rep_range: { start: 6, end: 8 } })) });
+  const did = (...sets: Array<[number, number]>): WorkoutExercise => ({ exercise_template_id: "X", sets: sets.map(([weight_kg, reps]) => ({ type: "normal", weight_kg, reps })) });
+  const kgs = (r: { sets: RoutineSet[] }) => r.sets.map((s) => s.weight_kg);
+
+  it("Preacher Curl: a lighter second set stays lighter, and the note says what was lifted", () => {
+    const r = progress(plan([60, 53]), did([60, 5], [53, 5]), six, {}, "kg");
+    expect(kgs(r)).toEqual([60, 53]);
+    expect(r.changed).toBe(false);
+    expect(r.reason).toBe("Did 5 at 60 kg and 5 at 53 kg (range 6-8). Below 6 reps. Holding 60 kg (miss 1 of 2).");
+  });
+  it("Lat Pulldown: 80, 80, 72.5 isn't turned into three sets of 80", () => {
+    const r = progress(plan([80, 80, 72.5]), did([80, 8], [80, 6], [72.5, 6]), six, {}, "kg");
+    expect(kgs(r)).toEqual([80, 80, 72.5]);
+    expect(r.reason).toContain("Did 8, 6 at 80 kg and 6 at 72.5 kg (range 6-8). Keep 80 kg and aim for 8, 7, 7");
+  });
+  it("Chest Press: 9, 9 of three planned sets isn't below 6", () => {
+    const r = progress(plan([50, 50, 50]), did([50, 9], [50, 9]), six, {}, "kg");
+    expect(kgs(r)).toEqual([50, 50, 50]);
+    expect(r.state.fails).toBe(0);
+    expect(r.reason).toBe("Did 9, 9 at 50 kg (range 6-8). That's 2 of 3 sets, so it stays at 50 kg and isn't a miss. Do all 3 to go up, or delete the extra set from the routine.");
+  });
+  it("going up moves every set, and keeps the gap", () => {
+    expect(kgs(progress(plan([80, 80, 72.5]), did([80, 8], [80, 8], [72.5, 8]), six, {}, "kg"))).toEqual([82.5, 82.5, 75]);
+    // A heavier first set isn't pulled down to the others.
+    expect(kgs(progress(plan([100, 80, 80]), did([100, 8], [80, 8], [80, 8]), six, {}, "kg"))).toEqual([102.5, 82.5, 82.5]);
+  });
+  it("a deload brings every set down, and never puts one up", () => {
+    const r = progress(plan([60, 53]), did([60, 5], [53, 5]), six, { fails: 1 }, "kg");
+    expect(r.sets[0].weight_kg).toBe(55);
+    expect(r.sets[1].weight_kg!).toBeLessThan(53);
+  });
+  it("only uses pins the machine has", () => {
+    const r = progress(plan([60, 53]), did([60, 8], [53, 8]), { ...six, stackKg: [39, 46, 53, 60, 67, 74] }, {}, "kg");
+    expect(r.sets[0].weight_kg).toBe(67);
+    expect([53, 60]).toContain(r.sets[1].weight_kg);
+  });
+  it("one tired set on an even plan doesn't change the plan", () => {
+    expect(kgs(progress(plan([60, 60, 60]), did([60, 8], [60, 7], [55, 6]), six, {}, "kg"))).toEqual([60, 60, 60]);
+  });
+  it("follows the weight they moved to, on a mixed plan too", () => {
+    expect(kgs(progress(plan([60, 53]), did([62.5, 7], [55, 7]), six, {}, "kg"))).toEqual([62.5, 55]);
+  });
+  it("linear: stopping early with every set hit isn't a miss either", () => {
+    const five: RuleConfig = { kind: "linear", increment: 2.5, roundStep: 2.5, targetReps: 5 };
+    const r = progress({ exercise_template_id: "X", sets: [1, 2, 3].map(() => ({ type: "normal", weight_kg: 100, reps: 5 })) }, did([100, 5], [100, 5]), five, { fails: 2 }, "kg");
+    expect(kgs(r)).toEqual([100, 100, 100]);
+    expect(r.state.fails).toBe(0);
   });
 });
