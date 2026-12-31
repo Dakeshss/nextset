@@ -146,6 +146,16 @@ Type a few plain words in an exercise's note during your workout. NextSet reads 
 
 It's a fixed list of phrases, not AI, so the same words always do the same thing. "No pain" and "didn't hurt" are understood as the opposite, and notes that were already on the exercise are ignored. If a note says two things, the more careful one wins. The full list is in [`lib/replies.ts`](../lib/replies.ts).
 
+## Lighter sets, and sets you leave out
+
+If your routine has a lighter last set, it stays the lighter one: NextSet moves it in step with the main sets instead of making them all the same. Leaving a set out isn't a miss, but the weight only goes up once you do them all. Examples in 6-8 reps, +2.5 kg.
+
+| | Planned | You log | NextSet's note | Next session |
+| --- | --- | --- | --- | --- |
+| Lighter last set | 80, 80, 72.5 kg | 80 × 8, 80 × 6, 72.5 × 6 | Did 8, 6 at 80 kg and 6 at 72.5 kg (range 6-8). Keep 80 kg and aim for 8, 7, 7 next time; it goes up once every set reaches 8. | 80, 80, 72.5 kg |
+| All sets full | 80, 80, 72.5 kg | 80 × 8, 80 × 8, 72.5 × 8 | Did 8, 8 at 80 kg and 8 at 72.5 kg (range 6-8). Top of the range on every set. Next: 82.5 kg, aim for 6-8 reps. | 82.5, 82.5, 75 kg |
+| One set left out | 50, 50, 50 kg | 50 × 9, 50 × 9 | Did 9, 9 at 50 kg (range 6-8). That's 2 of 3 sets, so it stays at 50 kg and isn't a miss. Do all 3 to go up, or delete the extra set from the routine. | 50, 50, 50 kg |
+
 ## Choosing your rep range
 
 When you set up, NextSet can keep the reps in your routines or use one range for every weighted lift: 4-6, 6-8, 8-12, 12-15 or your own. The range goes on every working set in Hevy, the weight stays the same, and each lift moves to double progression in that range. Your lifts change only in the routines you just ticked.

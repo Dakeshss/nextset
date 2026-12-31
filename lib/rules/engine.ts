@@ -23,6 +23,17 @@ function repsList(sets: WorkoutSet[]): string {
   return sets.map((s) => s.reps).join(", ");
 }
 
+/** "8, 6, 6 at 80 kg", or "8, 6 at 80 kg and 6 at 72.5 kg" when the sets weren't all at one weight. */
+function lifted(sets: WorkoutSet[], base: number, units: Units): string {
+  const runs: WorkoutSet[][] = [];
+  for (const s of sets) {
+    const run = runs.at(-1);
+    if (run && (run[0].weight_kg ?? base) === (s.weight_kg ?? base)) run.push(s);
+    else runs.push([s]);
+  }
+  return runs.map((x) => `${repsList(x)} at ${fmt(x[0].weight_kg ?? base, units)}`).join(" and ");
+}
+
 /** Replace the working sets of a routine exercise, keeping warm-ups and drop sets. */
 function rebuildSets(original: RoutineSet[], working: RoutineSet[]): RoutineSet[] {
   const firstWorking = original.findIndex(isWorking);
@@ -88,6 +99,44 @@ function round(c: Ctx, kg: number): number {
 }
 const w = (c: Ctx, kg: number) => fmt(kg, c.units);
 
+/** The weight most sets share, the heavier one if it's a tie. */
+function mainWeight(sets: Array<{ weight_kg?: number | null }>): number {
+  const count = new Map<number, number>();
+  for (const { weight_kg: x } of sets) if (x != null && x > 0) count.set(x, (count.get(x) ?? 0) + 1);
+  return [...count.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] ?? 0;
+}
+
+/**
+ * Put the working sets at a new weight, keeping the shape of the exercise. If the routine plans
+ * 60 then 53, the 53 is a back-off set: it stays the lighter one, and moves in step with the 60.
+ */
+function atWeight(c: Ctx, kg: number, reps?: number): RoutineSet[] {
+  const plan = workingSets(c.routine.sets);
+  const main = mainWeight(plan);
+  if (!main || plan.every((s) => s.weight_kg == null || s.weight_kg === main)) return setWorkingWeight(c.routine.sets, kg, reps);
+  const did = c.perf.length === plan.length ? c.perf : [];
+  let i = 0;
+  return setWorkingWeight(c.routine.sets, kg, reps).map((s) => {
+    if (!isWorking(s)) return s;
+    const n = i++;
+    const planned = plan[n].weight_kg;
+    if (planned == null || planned === main) return s;
+    // What they used on this set, if it was still the lighter (or heavier) one. Otherwise the planned gap.
+    const used = did[n]?.weight_kg;
+    const from = used && Math.sign(used - c.base) === Math.sign(planned - main) ? used : planned * (c.base / main);
+    if (Math.abs(kg - c.base) < 0.01) return { ...s, weight_kg: used && from === used ? used : near(c, from) };
+    const to = near(c, from * (kg / c.base));
+    return { ...s, weight_kg: kg > c.base ? Math.max(from, to) : Math.min(from, to) };
+  });
+}
+
+/** The closest weight this lifter can load. */
+function near(c: Ctx, kg: number): number {
+  const step = Math.max(inc(c), toKg(c.rule.roundStep, c.units));
+  const list = c.rule.stackKg?.length ? c.rule.stackKg : (c.rule.seenKg ?? []).filter((x) => Math.abs(x - kg) < step * 0.5);
+  return list.length ? list.reduce((a, b) => (Math.abs(b - kg) < Math.abs(a - kg) ? b : a)) : roundKg(kg, c.rule.roundStep, c.units);
+}
+
 /**
  * The next weight up. Normally one increment. While coming back from time off
  * it goes halfway to the weight from before the break, since the lifter has
@@ -123,7 +172,7 @@ function result(c: Ctx, sets: RoutineSet[], reason: string, state: RuleState): P
 
 function hold(c: Ctx, reason: string, state: RuleState = c.state): ProgressResult {
   // Keep the weight the lifter actually used, so the routine matches reality.
-  return result(c, setWorkingWeight(c.routine.sets, c.base), reason, state);
+  return result(c, atWeight(c, c.base), reason, state);
 }
 
 /**
@@ -145,7 +194,7 @@ function deloadOrCount(c: Ctx, missMsg: string, defaultLimit: number): ProgressR
     const pct = c.rule.deloadPct ?? 0.1;
     const kg = round(c, c.base * (1 - pct));
     // Double progression keeps its rep range on a deload; a target left over from an earlier linear rule must not leak in.
-    const sets = c.rule.kind === "double" ? withRange(c, setWorkingWeight(c.routine.sets, kg)) : setWorkingWeight(c.routine.sets, kg, c.rule.targetReps);
+    const sets = c.rule.kind === "double" ? withRange(c, atWeight(c, kg)) : atWeight(c, kg, c.rule.targetReps);
     return result(c, sets, `${missMsg} Missed ${fails} sessions in a row, so deload ${Math.round(pct * 100)}% to ${w(c, kg)}.`, { ...c.state, fails: 0 });
   }
   return hold(c, `${missMsg} Holding ${w(c, c.base)} (miss ${fails} of ${limit}).`, { ...c.state, fails });
@@ -163,17 +212,23 @@ function withRange(c: Ctx, sets: RoutineSet[]): RoutineSet[] {
   return sets.map((s) => (isWorking(s) && !s.rep_range ? { ...s, reps: min, rep_range: { start: min, end: max } } : s));
 }
 
+/** Every set they did was good enough to go up, but the routine has more. Short on time isn't a miss. */
+function skipped(c: Ctx, did: string): ProgressResult {
+  return hold(c, `${did} That's ${c.perf.length} of ${c.plannedCount} sets, so it stays at ${w(c, c.base)} and isn't a miss. Do all ${c.plannedCount} to go up, or delete the extra ${c.plannedCount - c.perf.length === 1 ? "set" : "sets"} from the routine.`, { ...c.state, fails: 0 });
+}
+
 function doubleProgression(c: Ctx): ProgressResult {
   const { min, max } = repRange(c);
   const allTop = c.perf.length >= c.plannedCount && c.perf.every((s) => (s.reps ?? 0) >= max);
-  const anyBelow = c.perf.some((s) => (s.reps ?? 0) < min) || c.perf.length < c.plannedCount;
-  const did = `Did ${repsList(c.perf)} at ${w(c, c.base)} (range ${min}-${max}).${gained(c)}`;
+  const anyBelow = c.perf.some((s) => (s.reps ?? 0) < min);
+  const did = `Did ${lifted(c.perf, c.base, c.units)} (range ${min}-${max}).${gained(c)}`;
   if (allTop) {
     const kg = nextUp(c);
-    const sets = withRange(c, setWorkingWeight(c.routine.sets, kg));
+    const sets = withRange(c, atWeight(c, kg));
     return result(c, sets, `${did} Top of the range on every set. Next: ${w(c, kg)}, aim for ${min}-${max} reps.${backNote(c, kg)}`, { ...c.state, fails: 0 });
   }
   if (anyBelow) return deloadOrCount(c, `${did} Below ${min} reps.`, 2);
+  if (c.perf.length < c.plannedCount && c.perf.every((s) => (s.reps ?? 0) >= max)) return skipped(c, did);
   // A concrete aim for each set: one more rep than last time, up to the top of the range.
   const aim = c.perf.map((s) => Math.min(max, (s.reps ?? 0) + 1)).join(", ");
   return hold(c, `${did} Keep ${w(c, c.base)} and aim for ${aim} next time; it goes up once every set reaches ${max}.`, { ...c.state, fails: 0 });
@@ -182,11 +237,12 @@ function doubleProgression(c: Ctx): ProgressResult {
 function linear(c: Ctx): ProgressResult {
   const target = c.rule.targetReps ?? workingSets(c.routine.sets)[0]?.reps ?? 5;
   const success = c.perf.length >= c.plannedCount && c.perf.every((s) => (s.reps ?? 0) >= target);
-  const did = `Did ${repsList(c.perf)} at ${w(c, c.base)} (target ${c.plannedCount}x${target}).${gained(c)}`;
+  const did = `Did ${lifted(c.perf, c.base, c.units)} (target ${c.plannedCount}x${target}).${gained(c)}`;
   if (success) {
     const kg = nextUp(c);
-    return result(c, setWorkingWeight(c.routine.sets, kg, target), `${did} All sets hit. Next: ${w(c, kg)}.${backNote(c, kg)}`, { ...c.state, fails: 0 });
+    return result(c, atWeight(c, kg, target), `${did} All sets hit. Next: ${w(c, kg)}.${backNote(c, kg)}`, { ...c.state, fails: 0 });
   }
+  if (c.perf.every((s) => (s.reps ?? 0) >= target)) return skipped(c, did);
   return deloadOrCount(c, `${did} Not all sets hit.`, 3);
 }
 
@@ -201,11 +257,11 @@ function rpe(c: Ctx): ProgressResult {
   const did = `Top RPE ${top} at ${w(c, c.base)} (target RPE ${target}).`;
   if (top <= target - 1) {
     const kg = nextUp(c);
-    return result(c, setWorkingWeight(c.routine.sets, kg), `${did} Felt easier than planned. Next: ${w(c, kg)}.${backNote(c, kg)}`, c.state);
+    return result(c, atWeight(c, kg), `${did} Felt easier than planned. Next: ${w(c, kg)}.${backNote(c, kg)}`, c.state);
   }
   if (top >= target + 1) {
     const kg = round(c, c.base - inc(c));
-    return result(c, setWorkingWeight(c.routine.sets, kg), `${did} Harder than planned. Next: ${w(c, kg)}.`, c.state);
+    return result(c, atWeight(c, kg), `${did} Harder than planned. Next: ${w(c, kg)}.`, c.state);
   }
   return hold(c, `${did} On target. Holding ${w(c, c.base)}.`);
 }
@@ -298,7 +354,7 @@ export function progress(routine: RoutineExercise, done: WorkoutExercise, rule: 
  */
 function answer(c: Ctx, reply: Reply, normal: ProgressResult): ProgressResult {
   const next = topWeight(normal.sets);
-  const did = `Did ${repsList(c.perf)} at ${w(c, c.base)}.`;
+  const did = `Did ${lifted(c.perf, c.base, c.units)}.`;
   const at = (kg: number) => (c.rule.kind === "double" ? withRange(c, scaled(c, kg)) : scaled(c, kg));
   // Not a fair test of the weight: leave everything as it was, and don't use it as the next comparison.
   const uncounted = (msg: string) => ({ ...result(c, scaled(c, c.base), `${did} ${msg}`, c.state), offDay: true }) as ProgressResult;
@@ -331,7 +387,7 @@ function answer(c: Ctx, reply: Reply, normal: ProgressResult): ProgressResult {
 
 /** Every working set moved in proportion, so back-off sets stay lighter than the top set. */
 function scaled(c: Ctx, kg: number): RoutineSet[] {
-  if (c.rule.kind !== "topset") return setWorkingWeight(c.routine.sets, kg);
+  if (c.rule.kind !== "topset") return atWeight(c, kg);
   const back = round({ ...c, base: kg }, kg * (c.rule.backoffPct ?? 0.9));
   let i = 0;
   return c.routine.sets.map((s) => (isWorking(s) ? { ...s, weight_kg: i++ === 0 ? kg : back } : { ...s }));
