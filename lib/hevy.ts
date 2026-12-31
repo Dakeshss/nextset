@@ -99,6 +99,7 @@ export async function getAccessToken(userId: string): Promise<string> {
 
 export class HevyClient {
   constructor(private userId: string, private token?: string) {}
+  private templates = new Map<string, Promise<ExerciseTemplate | undefined>>();
 
   private async call<T>(path: string, init: RequestInit = {}, retry = true, attempt = 0): Promise<T> {
     const token = this.token ?? (await getAccessToken(this.userId));
@@ -173,7 +174,16 @@ export class HevyClient {
     return "routine" in r ? (r as { routine: Routine }).routine : (r as Routine);
   }
 
-  async getTemplate(id: string): Promise<ExerciseTemplate | undefined> {
+  /** Exercise details: asked for once per client, however many routines use the exercise. */
+  getTemplate(id: string): Promise<ExerciseTemplate | undefined> {
+    const known = this.templates.get(id);
+    if (known) return known;
+    const p = this.readTemplate(id);
+    this.templates.set(id, p);
+    return p;
+  }
+
+  private async readTemplate(id: string): Promise<ExerciseTemplate | undefined> {
     const kv = getKV();
     const cached = await kv.get<ExerciseTemplate>(keys.template(this.userId, id));
     if (cached) return cached.value;

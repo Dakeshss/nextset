@@ -1,10 +1,11 @@
 import Plate from "@/app/components/Plate";
 import { summarizeSets } from "@/lib/format";
-import { fillsFor } from "@/lib/plate";
+import { fillsFor, goalReps } from "@/lib/plate";
 import { GAP_NOISE, type ExerciseProgress, type Outcome, type ProgressSummary, type SidePair } from "@/lib/progress";
 import { RULE_LABELS } from "@/lib/rules/guess";
 import type { Units } from "@/lib/types";
 import { fmt, toUnit } from "@/lib/units";
+import { shortDay } from "@/lib/when";
 
 const OUTCOME: Record<Outcome, { label: string; mark: string; cls: string }> = {
   hit: { label: "Hit: weight went up", mark: "✓", cls: "o-hit" },
@@ -17,8 +18,6 @@ const OUTCOME: Record<Outcome, { label: string; mark: string; cls: string }> = {
 
 /** An estimate, to the nearest half: "24.5 kg". */
 const about = (kg: number | null, units: Units) => (kg == null ? "none yet" : `${Math.round(toUnit(kg, units) * 2) / 2} ${units}`);
-
-const day = (iso: string) => new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short" });
 
 function Sparkline({ ex, units }: { ex: ExerciseProgress; units: Units }) {
   const pts = [ex.startKg, ...ex.sessions.map((s) => s.afterKg)].filter((v): v is number => v != null).map((kg) => toUnit(kg, units));
@@ -40,7 +39,8 @@ function Sparkline({ ex, units }: { ex: ExerciseProgress; units: Units }) {
   );
 }
 
-function ExerciseCard({ ex, units }: { ex: ExerciseProgress; units: Units }) {
+function ExerciseCard({ ex, units, tz }: { ex: ExerciseProgress; units: Units; tz: string }) {
+  const day = (iso: string) => shortDay(iso, tz);
   const gained = ex.startKg != null && ex.currentKg != null ? ex.currentKg - ex.startKg : null;
   const first = ex.sessions[0]?.date;
   const recent = ex.sessions.slice(-12);
@@ -118,7 +118,8 @@ function ExerciseCard({ ex, units }: { ex: ExerciseProgress; units: Units }) {
 }
 
 /** Both sides' estimated strength over time: watch the lines meet. */
-function PairTrend({ p, units }: { p: SidePair; units: Units }) {
+function PairTrend({ p, units, tz }: { p: SidePair; units: Units; tz: string }) {
+  const day = (iso: string) => shortDay(iso, tz);
   if (p.trend.length < 2) return null;
   const pts = p.trend.map((t) => ({ ...t, l: toUnit(t.leftKg, units), r: toUnit(t.rightKg, units) }));
   const W = 400, H = 116, top = 10, bottom = 22, left = 34, right = 46;
@@ -162,25 +163,27 @@ function PairTrend({ p, units }: { p: SidePair; units: Units }) {
   );
 }
 
-function gapLine(p: SidePair): string | null {
+function gapLine(p: SidePair, tz: string): string | null {
+  const day = (iso: string) => shortDay(iso, tz);
   if (p.gapChange == null) return null;
   const from = Math.round(p.trend[0].gap * 100), to = Math.round(p.trend.at(-1)!.gap * 100);
   if (from === to || Math.abs(p.gapChange) < GAP_NOISE) return `Gap steady at about ${to}% since ${day(p.trend[0].date)}.`;
   return `Gap ${p.gapChange < 0 ? "closing" : "growing"}: ${from}% on ${day(p.trend[0].date)}, ${to}% now.`;
 }
 
-function PairCard({ p, units }: { p: SidePair; units: Units }) {
+function PairCard({ p, units, tz }: { p: SidePair; units: Units; tz: string }) {
+  const day = (iso: string) => shortDay(iso, tz);
   const pct = Math.round(p.gap * 100);
   const plate = (k: "left" | "right", ex: ExerciseProgress, kg: number | null) => {
     const last = ex.sessions.at(-1);
     return (
       <figure>
-        <Plate tone={k} fills={last ? fillsFor(last.done ?? [], last.before, { kind: ex.ruleKind }) : [0]} value={kg == null ? "?" : Math.round(toUnit(kg, units) * 2) / 2} unit={units} label={`${k === "left" ? "Left" : "Right"}: estimated best ${about(kg, units)}`} />
+        <Plate tone={k} fills={last ? fillsFor(last.done ?? [], last.before, { kind: ex.ruleKind, repMax: goalReps(last.reason), targetReps: goalReps(last.reason) }) : [0]} value={kg == null ? "?" : Math.round(toUnit(kg, units) * 2) / 2} unit={units} label={`${k === "left" ? "Left" : "Right"}: estimated best ${about(kg, units)}`} />
         <figcaption>{k === "left" ? "Left" : "Right"}</figcaption>
       </figure>
     );
   };
-  const change = gapLine(p);
+  const change = gapLine(p, tz);
   return (
     <div className="card">
       <div className="row">
@@ -193,7 +196,7 @@ function PairCard({ p, units }: { p: SidePair; units: Units }) {
           {plate("right", p.right, p.rightKg)}
         </div>
         <div>
-          <PairTrend p={p} units={units} />
+          <PairTrend p={p} units={units} tz={tz} />
           {change && <div className="small">{change}</div>}
         </div>
       </div>
@@ -236,7 +239,7 @@ function PairCard({ p, units }: { p: SidePair; units: Units }) {
   );
 }
 
-export default function ProgressView({ summary, units }: { summary: ProgressSummary; units: Units }) {
+export default function ProgressView({ summary, units, tz }: { summary: ProgressSummary; units: Units; tz: string }) {
   if (summary.exercises.length === 0) {
     return <div className="card muted">Nothing here yet. Save a workout from one of your routines in Hevy and your progress shows up.</div>;
   }
@@ -271,13 +274,13 @@ export default function ProgressView({ summary, units }: { summary: ProgressSumm
         <>
           <h2 style={{ marginTop: 36 }}>Left and right</h2>
           {summary.pairs.map((p) => (
-            <PairCard key={p.templateId} p={p} units={units} />
+            <PairCard key={p.templateId} p={p} units={units} tz={tz} />
           ))}
         </>
       )}
       <h2 style={{ marginTop: summary.pairs.length ? 36 : 24 }}>Every exercise</h2>
       {summary.exercises.map((ex) => (
-        <ExerciseCard key={ex.key} ex={ex} units={units} />
+        <ExerciseCard key={ex.key} ex={ex} units={units} tz={tz} />
       ))}
     </div>
   );

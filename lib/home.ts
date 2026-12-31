@@ -27,8 +27,8 @@ export interface HomeLift {
 export interface HomeRoutine {
   id: string;
   title: string;
-  /** ready: updated and waiting in Hevy. waiting: needs a yes. new: no workout yet. off: not managed. */
-  status: "ready" | "waiting" | "new" | "off";
+  /** ready: updated and waiting in Hevy. waiting: needs a yes. undone: they took the last update back. new: no workout yet. off: not managed. */
+  status: "ready" | "waiting" | "undone" | "new" | "off";
   lastAt?: string;
   lifts: HomeLift[];
 }
@@ -45,13 +45,23 @@ export interface Stuck {
 function setsLabel(sets: RoutineSet[]): string {
   const w = sets.filter(isWorking);
   if (!w.length) return "";
-  const s = w[0];
-  const each = s.rep_range?.end != null ? `${s.rep_range.start}-${s.rep_range.end}` : s.reps != null ? `${s.reps}` : s.duration_seconds != null ? `${s.duration_seconds} s` : "";
+  const label = (s: RoutineSet) => (s.rep_range?.end != null ? `${s.rep_range.start}-${s.rep_range.end}` : s.reps != null ? `${s.reps}` : s.duration_seconds != null ? `${s.duration_seconds} s` : "");
+  // Sets can differ (11 then 7): say all of them, not just the first.
+  const labels = w.map(label);
+  const each = labels.every((l) => l === labels[0]) ? labels[0] : labels.filter(Boolean).join(", ");
   return `${w.length} ${w.length === 1 ? "set" : "sets"}${each ? ` of ${each}` : ""}`;
 }
 
 /** What's in Hevy now for this exercise, going by the newest change that touched it. */
 const current = (c: ChangeRecord, i: ChangeItem) => (c.status === "undone" || c.status === "rejected" || c.status === "pending" ? i.before : i.after);
+
+/** The line under a lift. After an undo or a skip, the old note would describe weights that aren't there. */
+function whyNow(c: ChangeRecord, i: ChangeItem, inUnit: (kg: number) => number, units: Units): string {
+  const from = top(i.before), to = top(i.after);
+  if (!i.changed || (c.status !== "undone" && c.status !== "rejected")) return i.reason;
+  const did = c.status === "undone" ? "You undid" : "You skipped";
+  return Math.abs(to - from) > 0.001 ? `${did} the change to ${inUnit(to)} ${units}, so it's still ${inUnit(from)} ${units}.` : `${did} the last change here.`;
+}
 
 /** Everything the home screen shows, worked out from rules and history. Pure, so the demo uses it too. */
 export function homeModel(rules: RulesRecord, history: ChangeRecord[], units: Units): { next: HomeRoutine | null; others: HomeRoutine[]; stuck: Stuck[] } {
@@ -73,7 +83,8 @@ export function homeModel(rules: RulesRecord, history: ChangeRecord[], units: Un
       if (!newest || !item) return { key, title: er.title, side, fills: [0, 0, 0], to: null, sets: "", delta: 0 };
       const now = current(newest, item);
       const kg = top(now);
-      if (session?.stall && rr.enabled && er.stallSeen !== trained!.id && trained === sessions[0] && newest === trained && kg > 0 && !stuck.some((s) => s.title === er.title)) {
+      const stands = trained && trained.status !== "undone" && trained.status !== "rejected";
+      if (session?.stall && stands && rr.enabled && er.stallSeen !== trained.id && trained === sessions[0] && newest === trained && kg > 0 && !stuck.some((s) => s.title === er.title)) {
         stuck.push({
           routineId: rr.routineId,
           key,
@@ -81,7 +92,7 @@ export function homeModel(rules: RulesRecord, history: ChangeRecord[], units: Un
           kg: inUnit(kg),
           canWiden: er.rule.kind === "double",
           history: sessions
-            .flatMap((c) => c.items.filter((i) => match(i) && i.done?.length).map((i) => ({ date: c.createdAt, reps: i.done!.map((d) => d.reps).join(", "), kg: inUnit(i.done![0].weight_kg ?? 0) })))
+            .flatMap((c) => c.items.filter((i) => match(i) && i.done?.length).map((i) => ({ date: c.trainedAt ?? c.createdAt, reps: i.done!.map((d) => d.reps).join(", "), kg: inUnit(i.done![0].weight_kg ?? 0) })))
             .slice(0, 3)
             .reverse(),
         });
@@ -95,27 +106,18 @@ export function homeModel(rules: RulesRecord, history: ChangeRecord[], units: Un
         sets: setsLabel(now),
         delta: newest.status === "applied" ? Number((inUnit(top(item.after)) - inUnit(top(item.before))).toFixed(2)) : 0,
         load: newest.status === "applied" ? item.load : undefined,
-        why: er.rule.kind === "hold" ? undefined : item.reason,
-        held: item.heldForSide,
+        why: er.rule.kind === "hold" ? undefined : whyNow(newest, item, inUnit, units),
+        held: newest.status === "undone" ? undefined : item.heldForSide,
       };
     });
-    const status = !rr.enabled ? "off" : mine.some((c) => c.status === "pending") ? "waiting" : sessions.length ? "ready" : "new";
-    return { id: rr.routineId, title: rr.title, status, lastAt: sessions[0]?.createdAt, lifts };
+    const status = !rr.enabled ? "off" : mine.some((c) => c.status === "pending") ? "waiting" : sessions.length ? (mine[0].status === "undone" ? "undone" : "ready") : "new";
+    return { id: rr.routineId, title: rr.title, status, lastAt: sessions[0]?.trainedAt ?? sessions[0]?.createdAt, lifts };
   });
   // Up next: the routine it's been longest since they trained.
   const on = all.filter((r) => r.status !== "off");
   const next = [...on].sort((a, b) => Number(!a.lastAt) - Number(!b.lastAt) || (a.lastAt ?? "").localeCompare(b.lastAt ?? "") || a.title.localeCompare(b.title))[0] ?? null;
   const others = all.filter((r) => r !== next).sort((a, b) => Number(a.status === "off") - Number(b.status === "off") || (a.lastAt ?? "9").localeCompare(b.lastAt ?? "9") || a.title.localeCompare(b.title));
   return { next, others, stuck };
-}
-
-/** "today", "yesterday", "5 days ago". */
-export function ago(iso: string, now: number): string {
-  const d = Math.floor((now - Date.parse(iso)) / 864e5);
-  if (d <= 0) return "today";
-  if (d === 1) return "yesterday";
-  if (d < 14) return `${d} days ago`;
-  return `${Math.floor(d / 7)} weeks ago`;
 }
 
 /** One line for a change: "Bench Press up to 62.5 kg, 2 at the same weight". */

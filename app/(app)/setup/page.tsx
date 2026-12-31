@@ -50,7 +50,7 @@ export default async function Setup({ searchParams }: { searchParams: Promise<Re
           {routines.length === 0 && !error && <p className="muted">No routines found. Create one in Hevy, then reload this page.</p>}
           {routines.map((r) => (
             <label className="check" key={r.id}>
-              <input type="checkbox" name="routine" value={r.id} defaultChecked={rules.routines[r.id]?.enabled ?? true} />
+              <input type="checkbox" name="routine" value={r.id} defaultChecked={rules.routines[r.id]?.enabled ?? !user.setupDone} />
               <span>
                 {plainTitle(r.title)} <span className="muted small" style={{ display: "block" }}>{r.exercises.length} exercises</span>
               </span>

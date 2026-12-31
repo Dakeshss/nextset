@@ -60,6 +60,14 @@ check("home says a change needs an OK", t.includes("One change needs your OK"), 
 t = await press("Approve and update Hevy");
 check("approve writes it", (await kg()) === "65/65/65" && t.includes("Your next workout is ready"), (await kg()) + " " + t.slice(0, 300).replace(/\n/g, " | "));
 
+// Signing in again (a new phone, an expired session) must not put settings back to how they started.
+await open("/settings");
+await p.click('input[name="comeback"]');
+await press("Save settings");
+await open("/api/oauth/start");
+await open("/settings");
+check("signing in again keeps your settings", await p.evaluate(() => !document.querySelector('input[name="comeback"]').checked && !document.querySelector('input[name="plates"]').checked && document.querySelector('input[name="askFirst"]').checked));
+
 const data = await p.evaluate(() => fetch("/api/export").then((r) => r.text()));
 check("download has the history and no keys", JSON.parse(data).history.length > 5 && !/token|tok\d|ref\d/i.test(data), data.slice(0, 300));
 const out = await fetch(APP + "/api/export", { redirect: "manual" });

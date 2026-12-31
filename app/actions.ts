@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { HevyClient } from "@/lib/hevy";
+import { pool } from "@/lib/pool";
 import { answerStuck, approveChange, buildRoutineRules, redoChange, refreshRoutines, rejectChange, setRoutineStatus, syncUser, undoChange } from "@/lib/process";
 import { convertRuleUnits, doubleRangeFor, sanitizeRule } from "@/lib/rules/guess";
 import { clearSession, requireUser } from "@/lib/session";
@@ -33,21 +34,20 @@ export async function saveSetup(form: FormData) {
   const unitsChanged = units !== user.units;
   await patchUser(user.userId, { units, askFirst });
   const existing = await getRules(user.userId);
-  const built: RoutineRules[] = [];
-  for (const r of routines) {
-    if (!chosen.has(r.id) && !existing.routines[r.id]) continue;
+  const mine = routines.filter((r) => chosen.has(r.id) || existing.routines[r.id]);
+  const built: RoutineRules[] = await pool(mine, 5, async (r) => {
     const rr = await buildRoutineRules(client, r, existing.routines[r.id], units);
     // Increments are stored in the user's units: convert them, keep everything else (rules, sides, progress).
     if (unitsChanged) for (const er of Object.values(rr.exercises)) er.rule = convertRuleUnits(er.rule, user.units, units);
     rr.enabled = chosen.has(r.id);
-    built.push(rr);
-  }
+    return rr;
+  });
   await updateRules(user.userId, (rec) => {
     for (const rr of built) rec.routines[rr.routineId] = rr;
   });
   // A 20 kg bar isn't a 20 lb one: go back to the standard bar when the unit changes.
   await patchUser(user.userId, { units, askFirst, setupDone: true, ...(unitsChanged ? { bar: undefined } : {}) });
-  await setRoutineStatus(user.userId, { on: built.filter((r) => r.enabled).map((r) => r.routineId), off: built.filter((r) => !r.enabled).map((r) => r.routineId) }, client);
+  await setRoutineStatus(user.userId, { on: built.filter((r) => r.enabled).map((r) => r.routineId), off: built.filter((r) => !r.enabled).map((r) => r.routineId) }, client, routines);
   revalidatePath("/dashboard");
   redirect("/dashboard?welcome=1");
 }

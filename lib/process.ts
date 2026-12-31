@@ -4,6 +4,7 @@ import { applyEdits, BADGE, noteList, occurrenceOf, pairExercises, plainTitle, t
 import { breakLength, breakPct, daysBetween } from "./rules/comeback";
 import { ease, progress } from "./rules/engine";
 import { loadText, usesStandardBar } from "./loading";
+import { pool } from "./pool";
 import { ourNotes, replyFor, standingNotes } from "./replies";
 import { guessRule } from "./rules/guess";
 import { isStalled } from "./rules/stall";
@@ -30,23 +31,33 @@ function newChangeId() {
 export async function buildRoutineRules(client: HevyClient, routine: Routine, existing: RoutineRules | undefined, units: "kg" | "lb"): Promise<RoutineRules> {
   const exercises: Record<string, ExerciseRule> = {};
   const used = new Set<string>();
-  for (const [index, ex] of routine.exercises.entries()) {
+  const kept = routine.exercises.map((ex, index) => {
     const k = exerciseKey(index, ex.exercise_template_id);
     // Same slot first; if the exercise moved, keep its rule and progress from its old slot.
     let prevKey: string | undefined = existing?.exercises[k] ? k : undefined;
     if (!prevKey && existing) prevKey = Object.keys(existing.exercises).find((key) => !used.has(key) && existing.exercises[key].templateId === ex.exercise_template_id && !routine.exercises.some((o, i) => i !== index && exerciseKey(i, o.exercise_template_id) === key));
-    const prev = prevKey ? existing!.exercises[prevKey] : undefined;
-    if (prev && prevKey) {
-      used.add(prevKey);
-      const equipment = prev.equipment ?? (await client.getTemplate(ex.exercise_template_id).catch(() => undefined))?.equipment;
-      exercises[k] = { ...prev, index, title: ex.title ?? prev.title, ...(equipment ? { equipment } : {}) };
-      continue;
-    }
-    const template = await client.getTemplate(ex.exercise_template_id);
-    exercises[k] = { title: ex.title ?? template?.title ?? "Exercise", templateId: ex.exercise_template_id, index, rule: guessRule(ex, template, units), state: {}, ...(template?.equipment ? { equipment: template.equipment } : {}) };
+    if (prevKey) used.add(prevKey);
+    return prevKey ? existing!.exercises[prevKey] : undefined;
+  });
+  // Exercise details are only needed the first time. Read them together: one after another, a
+  // lifter with ten routines waited half a minute for setup.
+  const missing = [...new Set(routine.exercises.filter((_, i) => !kept[i]?.equipment).map((ex) => ex.exercise_template_id))];
+  const templates = new Map(await pool(missing, 6, async (id) => [id, await client.getTemplate(id).catch(() => undefined)] as const));
+  for (const [index, ex] of routine.exercises.entries()) {
+    const k = exerciseKey(index, ex.exercise_template_id);
+    const prev = kept[index];
+    const template = templates.get(ex.exercise_template_id);
+    // "none" also covers custom exercises without equipment, so they aren't looked up on every visit.
+    const equipment = prev?.equipment ?? (template ? (template.equipment ?? "none") : undefined);
+    exercises[k] = prev
+      ? { ...prev, index, title: ex.title ?? prev.title, ...(equipment ? { equipment } : {}) }
+      : { title: ex.title ?? template?.title ?? "Exercise", templateId: ex.exercise_template_id, index, rule: guessRule(ex, template, units), state: {}, ...(equipment ? { equipment } : {}) };
   }
   return { routineId: routine.id, title: plainTitle(routine.title), enabled: existing?.enabled ?? true, exercises, ...(existing?.warmupsFollow !== undefined ? { warmupsFollow: existing.warmupsFollow } : {}) };
 }
+
+/** Another run is on this workout right now, so it isn't finished yet. */
+const BUSY = "in progress";
 
 export type ProcessResult = { status: "duplicate" | "skipped" | "nochange" | "applied" | "pending"; changeId?: string; reason?: string };
 
@@ -58,7 +69,8 @@ export async function processWorkout(userId: string, workoutId: string, client =
   const kv = getKV();
   const claimKey = keys.processed(userId, workoutId);
   const claim = await claimWorkout(claimKey);
-  if (!claim) return { status: "duplicate" };
+  if (claim === "done") return { status: "duplicate" };
+  if (claim === "busy") return { status: "duplicate", reason: BUSY };
   const finish = async (r: ProcessResult) => {
     await kv.set(claimKey, { at: new Date().toISOString(), done: true });
     return r;
@@ -82,6 +94,11 @@ export async function processWorkout(userId: string, workoutId: string, client =
     const managed = rules.routines[routineId];
     if (!managed?.enabled) return finish({ status: "skipped", reason: "routine not managed" });
 
+    // Logged late or back-dated: a session from before one that already counted can't set the next weights.
+    const trained = workoutTime(workout);
+    const later = trained && (await listChanges(userId, 60)).find((c) => c.routineId === routineId && !c.kind && c.workoutId !== workoutId && c.status !== "error" && Date.parse(c.trainedAt ?? "") > trained);
+    if (later) return finish({ status: "skipped", reason: "older than a workout already counted" });
+
     const routine = await client.getRoutine(routineId);
     const filled = await buildRoutineRules(client, routine, managed, user.units);
 
@@ -102,6 +119,7 @@ export async function processWorkout(userId: string, workoutId: string, client =
       routineId,
       routineTitle: plainTitle(routine.title),
       createdAt: new Date().toISOString(),
+      ...(trained ? { trainedAt: new Date(trained).toISOString() } : {}),
       status: "nochange",
       items,
       edits: [...edits, ...noteEdits],
@@ -243,15 +261,19 @@ function rewindState(rr: RoutineRules, change: ChangeRecord) {
   }
 }
 
+/** A run this old without finishing has died. */
+const STALE_MS = 180_000;
+
 /** Claim a workout. A claim left behind by a run that died over 3 minutes ago can be taken over. */
-async function claimWorkout(claimKey: string): Promise<"new" | "takeover" | null> {
+async function claimWorkout(claimKey: string): Promise<"new" | "takeover" | "done" | "busy"> {
   const kv = getKV();
   const now = new Date().toISOString();
   if (await kv.set(claimKey, { at: now }, { onlyIfNew: true })) return "new";
   const cur = await kv.get<{ at: string; done?: boolean }>(claimKey);
-  if (!cur) return (await kv.set(claimKey, { at: now }, { onlyIfNew: true })) ? "new" : null;
-  if (cur.value.done || Date.now() - Date.parse(cur.value.at) < 180_000) return null;
-  return (await kv.set(claimKey, { at: now }, { onlyIfMatch: cur.etag })) ? "takeover" : null;
+  if (!cur) return (await kv.set(claimKey, { at: now }, { onlyIfNew: true })) ? "new" : "busy";
+  if (cur.value.done) return "done";
+  if (Date.now() - Date.parse(cur.value.at) < STALE_MS) return "busy";
+  return (await kv.set(claimKey, { at: now }, { onlyIfMatch: cur.etag })) ? "takeover" : "busy";
 }
 
 /**
@@ -343,35 +365,43 @@ async function putBadge(client: HevyClient, routine: Routine, badge: string | nu
 }
 
 /** Show the 🟢 on routines as they're turned on, and take it off when they're turned off. */
-export async function setRoutineStatus(userId: string, routineIds: { on: string[]; off: string[] }, client = new HevyClient(userId)) {
-  for (const [ids, badge] of [[routineIds.on, BADGE.on], [routineIds.off, null]] as const) {
-    for (const id of ids) {
-      try {
-        const r = await client.getRoutine(id);
-        // Don't clear a 🟡 (changes waiting) by turning on again.
-        if (badge && withBadge(r.title, null) !== r.title) continue;
-        await putBadge(client, r, badge);
-      } catch (e) {
-        console.error("setRoutineStatus", id, e);
-      }
+export async function setRoutineStatus(userId: string, routineIds: { on: string[]; off: string[] }, client = new HevyClient(userId), justRead: Routine[] = []) {
+  const jobs = [...routineIds.on.map((id) => [id, BADGE.on] as const), ...routineIds.off.map((id) => [id, null] as const)];
+  await pool(jobs, 4, async ([id, badge]) => {
+    try {
+      const r = justRead.find((x) => x.id === id) ?? (await client.getRoutine(id));
+      // Don't clear a 🟡 (changes waiting) by turning on again.
+      if (badge && withBadge(r.title, null) !== r.title) return;
+      await putBadge(client, r, badge);
+    } catch (e) {
+      console.error("setRoutineStatus", id, e);
     }
-  }
+  });
 }
 
 export async function approveChange(userId: string, changeId: string, client = new HevyClient(userId)) {
   const c = await getChange(userId, changeId);
   if (!c || c.status !== "pending") throw new Error("This change is not waiting for approval.");
+  // Trained again since? Then a newer session has the say on those exercises, and approving this one
+  // must not put its older weights back.
+  const all = await listChanges(userId, 60);
+  const since = all.slice(0, Math.max(0, all.findIndex((x) => x.id === c.id))).filter((x) => x.routineId === c.routineId && !["undone", "rejected", "error"].includes(x.status));
+  const edits = c.edits.filter((e) => !since.some((x) => x.items.some((i) => i.index === e.index && i.templateId === e.exercise_template_id && (i.changed || (i.done ?? []).some((d) => (d.weight_kg ?? 0) > 0)))));
+  if (!edits.length) {
+    await saveChange({ ...c, status: "rejected", error: "superseded" });
+    return;
+  }
   const routine = await client.getRoutine(c.routineId);
   await saveVersion(userId, c.id, routine);
-  const next = applyEdits(routine, c.edits);
-  next.title = withBadge(next.title, BADGE.on);
+  const next = applyEdits(routine, edits);
+  next.title = withBadge(next.title, all.some((x) => x.status === "pending" && x.id !== c.id && x.routineId === c.routineId) ? BADGE.waiting : BADGE.on);
   await client.putRoutine(c.routineId, toPutBody(next));
   // A workout's result counts whether or not its change is approved; lighter weights only count if they're used.
   if (c.kind) {
     const rr = (await getRules(userId)).routines[c.routineId];
     if (rr) await saveRuleState(userId, c.routineId, rr, routine.title, c.items);
   }
-  await saveChange({ ...c, status: "applied" });
+  await saveChange({ ...c, edits, status: "applied" });
 }
 
 export async function rejectChange(userId: string, changeId: string, client = new HevyClient(userId)) {
@@ -402,6 +432,8 @@ export async function redoChange(userId: string, changeId: string, client = new 
   const recent = await listChanges(userId, 60);
   const newest = recent.find((x) => x.routineId === c.routineId);
   if (newest?.id !== c.id) throw new Error("Only the latest change to a routine can be redone.");
+  // Make sure Hevy answers before taking anything apart, or a failure here would lose the session.
+  await client.getWorkout(c.workoutId);
   // One session must only ever count once: put every exercise's rule state back to how it was
   // before this workout was first processed (earlier runs of the same workout included).
   const runs = recent.filter((x) => x.workoutId === c.workoutId && x.routineId === c.routineId);
@@ -440,15 +472,11 @@ export async function undoChange(userId: string, changeId: string, client = new 
 }
 
 /**
- * Catch up on workouts the webhook missed (e.g. if our site was down).
- * Only workouts created after the user connected are processed.
- */
-/**
  * Re-read every routine NextSet knows about from Hevy, so exercises added,
  * removed, reordered or renamed there show up here. Rules and progress for
  * exercises that are still in the routine are kept.
  */
-export async function refreshRoutines(userId: string, client = new HevyClient(userId), minAgeMs = 0, known?: UserRecord): Promise<{ updated: number; removed: number; otherRoutines?: Array<{ id: string; title: string }> }> {
+export async function refreshRoutines(userId: string, client = new HevyClient(userId), minAgeMs = 0, known?: UserRecord): Promise<{ updated: number; removed: number; changed?: boolean; otherRoutines?: Array<{ id: string; title: string }> }> {
   const user = known ?? (await getUser(userId));
   if (!user || user.disconnected) return { updated: 0, removed: 0 };
   if (minAgeMs && user.routinesRefreshedAt && Date.now() - Date.parse(user.routinesRefreshedAt) < minAgeMs) return { updated: 0, removed: 0, otherRoutines: user.otherRoutines };
@@ -473,11 +501,13 @@ export async function refreshRoutines(userId: string, client = new HevyClient(us
     if (r) {
       built.push(await buildRoutineRules(client, r, current.routines[id], user.units));
       // First time we see a managed routine without its 🟢, add it.
-      if (current.routines[id].enabled && withBadge(r.title, null) === r.title) await putBadge(client, r, BADGE.on);
+      if (current.routines[id].enabled && withBadge(r.title, null) === r.title) await setRoutineStatus(userId, { on: [id], off: [] }, client);
     }
   }
   let removed = 0;
-  await updateRules(userId, (rec) => {
+  const was = JSON.stringify(current);
+  const saved = await updateRules(userId, (rec) => {
+    removed = 0;
     for (const id of Object.keys(rec.routines)) {
       if (gone.has(id)) {
         delete rec.routines[id];
@@ -486,41 +516,78 @@ export async function refreshRoutines(userId: string, client = new HevyClient(us
     }
     for (const b of built) {
       const latest = rec.routines[b.routineId];
-      // Keep any state a workout wrote while we were reading Hevy.
+      // Keep anything a workout, a saved form or an answer wrote while we were reading Hevy.
       for (const [k, e] of Object.entries(b.exercises)) {
         const l = latest && Object.values(latest.exercises).find((x) => x.templateId === e.templateId && x.index === e.index);
-        if (l) b.exercises[k] = { ...e, rule: l.rule, state: l.state };
+        if (l) b.exercises[k] = { ...e, ...l, title: e.title, ...(l.equipment ?? e.equipment ? { equipment: l.equipment ?? e.equipment } : {}) };
       }
-      rec.routines[b.routineId] = { ...b, enabled: latest?.enabled ?? b.enabled };
+      rec.routines[b.routineId] = { ...b, enabled: latest?.enabled ?? b.enabled, ...(latest?.warmupsFollow !== undefined ? { warmupsFollow: latest.warmupsFollow } : {}) };
     }
   });
   await patchUser(userId, { routinesRefreshedAt: new Date().toISOString(), otherRoutines });
-  return { updated: built.length, removed, otherRoutines };
+  const changed = JSON.stringify(saved) !== was || JSON.stringify(otherRoutines) !== JSON.stringify(user.otherRoutines ?? []);
+  return { updated: built.length, removed, changed, otherRoutines };
 }
 
-export async function syncUser(userId: string, client = new HevyClient(userId)) {
+/** Look a little further back than the last check: a workout can reach Hevy's feed a moment late. */
+const OVERLAP_MS = 5 * 60_000;
+/** A workout that still can't be read after this long is left alone. */
+const GIVE_UP_MS = 7 * 864e5;
+
+/**
+ * Catch up on workouts the webhook missed. Only workouts created after the
+ * user connected are processed. The place we've checked up to only moves on
+ * once every workout before it is dealt with, so a Hevy hiccup can't lose one.
+ */
+export async function syncUser(userId: string, client = new HevyClient(userId)): Promise<{ processed: number; changed: boolean }> {
   const user = await getUser(userId);
-  if (!user || user.disconnected) return { processed: 0 };
-  // Routine edits are picked up when the user opens NextSet; the catch-up only looks for missed workouts.
-  const since = user.lastSyncAt ?? user.connectedAt;
+  if (!user || user.disconnected) return { processed: 0, changed: false };
+  const repaired = await finishInterrupted(userId, client).catch((e) => (console.error("repair", userId, e), 0));
+  const since = user.lastSyncAt ? new Date(Math.max(Date.parse(user.connectedAt), Date.parse(user.lastSyncAt) - OVERLAP_MS)).toISOString() : user.connectedAt;
   const startedAt = new Date().toISOString();
   const events = await client.workoutEventsSince(since);
   const fresh = events
     .map((e) => e.workout)
     .filter((w): w is NonNullable<typeof w> => !!w && !!w.id && !!w.routine_id)
     .filter((w) => ((w as { created_at?: string }).created_at ?? w.start_time ?? "") >= user.connectedAt)
-    .reverse();
+    .sort((a, b) => workoutTime(a) - workoutTime(b)); // in the order they were trained
   let processed = 0;
+  // A routine whose workout couldn't be handled yet: its later workouts wait, so they count in order.
+  const waiting = new Set<string>();
   for (const w of fresh) {
-    const r = await processWorkout(userId, w.id, client).catch(() => null);
-    if (r && r.status !== "duplicate") processed++;
+    if (waiting.has(w.routine_id!)) continue;
+    try {
+      const r = await processWorkout(userId, w.id, client);
+      if (r.reason === BUSY) waiting.add(w.routine_id!);
+      else if (r.status !== "duplicate") processed++;
+    } catch (e) {
+      console.error("sync: workout", w.id, e);
+      if ((e as { status?: number }).status !== 404 && Date.now() - workoutTime(w) < GIVE_UP_MS) waiting.add(w.routine_id!);
+    }
   }
   // The newest workout of any kind, so a break is measured from real training, not just managed routines.
   const ended = Math.max(0, ...events.map((e) => workoutTime(e.workout)));
   const known = Date.parse(user.lastWorkoutAt ?? "") || 0;
-  await patchUser(userId, { lastSyncAt: startedAt, ...(ended > known ? { lastWorkoutAt: new Date(ended).toISOString() } : {}) });
-  await easeBackIn(userId, client).catch((e) => console.error("comeback", userId, e));
-  return { processed };
+  await patchUser(userId, { ...(waiting.size ? {} : { lastSyncAt: startedAt }), ...(ended > known ? { lastWorkoutAt: new Date(ended).toISOString() } : {}) });
+  const eased = await easeBackIn(userId, client).catch((e) => (console.error("comeback", userId, e), { eased: 0 }));
+  return { processed, changed: processed + repaired + eased.eased > 0 };
+}
+
+/** Finish writes that were cut off part-way (a timeout, a restart), so nothing sits at "Updating Hevy" for good. */
+async function finishInterrupted(userId: string, client: HevyClient): Promise<number> {
+  const list = await listChanges(userId, 60);
+  let n = 0;
+  for (const c of list) {
+    if (c.status !== "applying" || Date.now() - Date.parse(c.createdAt) < STALE_MS) continue;
+    if (list.find((x) => x.routineId === c.routineId)?.id === c.id) await resumeApplying(userId, c.id, client);
+    else {
+      // Something newer has happened to this routine since: too late to write it.
+      const full = await getChange(userId, c.id);
+      if (full) await saveChange({ ...full, status: "error", error: "interrupted" });
+    }
+    n++;
+  }
+  return n;
 }
 
 /** When a workout finished, in ms (0 if Hevy didn't say). */
@@ -585,7 +652,8 @@ async function easeRoutine(user: UserRecord, managed: RoutineRules, history: Cha
   const workoutId = `break_${routineId}_${gap.last}_${Math.round(gap.pct * 100)}`;
   const claimKey = keys.processed(userId, workoutId);
   const claim = await claimWorkout(claimKey);
-  if (!claim) return false;
+  if (claim === "done") return false;
+  if (claim === "busy") throw new Error("another run is easing this routine"); // look again next time
   const finish = () => kv.set(claimKey, { at: new Date().toISOString(), done: true });
   if (claim === "takeover") {
     const prior = history.find((c) => c.workoutId === workoutId);
@@ -716,6 +784,18 @@ export async function answerStuck(userId: string, routineId: string, key: string
   };
   await saveVersion(userId, change.id, routine);
   await saveChange(change);
-  await resumeApplying(userId, change.id, client, routine);
+  try {
+    // Second go reads the routine again, so a write that did land (but timed out) isn't done twice.
+    await resumeApplying(userId, change.id, client, routine).catch(() => resumeApplying(userId, change.id, client));
+  } catch (e) {
+    await saveChange({ ...change, status: "error", error: "not written" });
+    if (choice === "range") {
+      await updateRules(userId, (rec) => {
+        const live = rec.routines[routineId]?.exercises[key];
+        if (live) live.rule = managed.exercises[key].rule;
+      });
+    }
+    throw e;
+  }
   await seen();
 }
